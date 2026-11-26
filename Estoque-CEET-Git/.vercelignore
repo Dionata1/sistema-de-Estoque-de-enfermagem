@@ -1,0 +1,11 @@
+.env
+.env.*
+backups/
+*.log
+*.bak
+*.bak-*
+*-backup-*
+backup-pre-owner-*/
+run-tests.bat
+docs/
+tests/

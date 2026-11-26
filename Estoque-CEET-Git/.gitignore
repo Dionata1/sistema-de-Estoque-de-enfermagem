@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.*
+.env.backup-*
+!.env.example
+backups/
+*.log
+*.bak
+*.bak-*
+*-backup-*
+.vercel/
+
+.env.example.antes-correcao

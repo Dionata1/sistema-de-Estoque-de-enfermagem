@@ -1,0 +1,15 @@
+ESTOQUE DE ENFERMAGEM CEET 2.0
+
+Esta pasta contém uma nova cópia do sistema, com correções e novas rotinas.
+
+1. Leia README.md para instalar ou atualizar.
+2. Configure o acesso ao banco e o segredo de sessão no seu ambiente.
+3. Instale as dependências, aplique as migrações 0008 e 0009 e compile.
+4. Acesse Rotinas e planejamento para importação, kits, reservas, compras e demais novidades.
+
+Os dados e as senhas da instituição não estão neste pacote.
+O banco da instituição não foi alterado durante esta atualização.
+E-mail, recorrência externa e conexão de tela dependem da configuração no destino.
+
+docs/ALTERACOES.md resume as mudanças.
+docs/VALIDACAO.md registra o que foi testado e os limites da verificação.

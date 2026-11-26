@@ -1,0 +1,83 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1790097461935,
+      "tag": "0000_bizarre_human_torch",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1790175047330,
+      "tag": "0001_light_power_pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1790187378157,
+      "tag": "0002_fearless_landau",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1790356233012,
+      "tag": "0003_manufacturers_unique_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790358756393,
+      "tag": "0004_natural_keys_uniqueness",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1790445600000,
+      "tag": "0005_document_number_sequences",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1791219545382,
+      "tag": "0006_outstanding_photon",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1791280123000,
+      "tag": "0007_remove_firebase_legacy",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795019863257,
+      "tag": "0008_operacao_integrada",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795021250318,
+      "tag": "0009_auth_session_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795454112237,
+      "tag": "0010_owner_principal",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm.
+No config path provided, using default 'drizzle.config.ts'
+Reading config file './drizzle.config.ts'
+Using 'pg' driver for database querying
+[⣷] applying migrations...[⣯] applying migrations...[⣟] applying migrations...[✓] migrations applied successfully!▶ operações integradas em PostgreSQL descartável
+  ✔ entrada registra lote, preço e local (18.772795ms)
+  ✔ saída automática baixa exatamente os lotes utilizados (5.114357ms)
+  ✔ lote inexistente não reduz o produto (4.997773ms)
+  ✔ duas retiradas concorrentes não vendem o mesmo saldo (12.335132ms)
+  ✔ inventário atualiza produto e lote juntos (8.065661ms)
+  ✔ contagem negativa e contagem obsoleta são recusadas (2.14112ms)
+  ✔ lote vencido é bloqueado no uso normal (4.235682ms)
+  ✔ aula consome lotes e finaliza na mesma transação (15.933047ms)
+  ✔ empréstimo identifica destinatário e impede duplicar equipamento (10.102997ms)
+  ✔ devolução parcial mantém o item pendente emprestado (3.140004ms)
+  ✔ dano na devolução gera ocorrência e bloqueia equipamento (3.961194ms)
+  ✔ reserva bloqueia conflitos de local e equipamento (6.910565ms)
+  ✔ transferência muda o local sem alterar o total (4.089985ms)
+  ✔ importação detecta duplicado e confirma novos cadastros (4.539834ms)
+  ✔ linha inválida impede gravar o restante da importação (2.073049ms)
+  ✔ compra exige aprovação e recebe parcialmente sem duplicar saldo (13.668833ms)
+[CEET-DB] Carregando dados do PostgreSQL (Neon)...
+  ✔ plano recorrente não duplica ordem aberta (5.431999ms)
+  ✔ login, regras de compra e alertas passam pela API (141.283182ms)
+  ✔ inativação preserva lotes e histórico e permite reativação (27.027367ms)
+  ✔ backup recupera anexos e não altera dados ao receber arquivo corrompido (52.151565ms)
+  ✔ transporte de backup em blocos recupera arquivos pela API (166.342765ms)
+  ✔ permissões de sinalização impedem compartilhar tela de outro usuário (101.497524ms)
+✔ operações integradas em PostgreSQL descartável (1084.535887ms)
+✔ FEFO usa o lote utilizável com vencimento mais próximo (7.555712ms)
+✔ FIFO respeita a ordem de recebimento e exclui vencidos (0.157023ms)
+✔ lote informado inexistente é recusado (6.92706ms)
+✔ somar estoque vencido não torna o saldo utilizável (0.153297ms)
+✔ lote vencido só entra na alocação com opção explícita de simulação (0.197083ms)
+✔ opção automática não é um número de lote (0.140078ms)
+✔ quantidades fracionadas e negativas são recusadas (0.172437ms)
+✔ zero é permitido na contagem física (0.126308ms)
+✔ regra de compra é única e não sugere compra acima do mínimo (0.174479ms)
+✔ período inclui os limites (0.358212ms)
+✔ dia operacional respeita São Paulo (0.213517ms)
+✔ data inexistente é recusada (0.357311ms)
+✔ horários encostados não são conflitos (0.138826ms)
+✔ filtro de período respeita o dia brasileiro em horários próximos da meia-noite (0.167398ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1803.922482
+INTEGRATION_VALIDATED
+[CEET-DB] Carregando dados do PostgreSQL (Neon)...
+[CEET-SERVER] Servidor rodando em http://localhost:3000
+▶ formulários integrados no DOM, com API e banco reais de teste
+  ✔ navega pelas onze rotinas sem falha de dados (991.589236ms)
+  ✔ importa alunos após conferir a prévia (110.289052ms)
+  ✔ salva kit com seleção de material (119.767703ms)
+  ✔ aplica o kit no planejamento da aula (41.706751ms)
+  ✔ inventário exige quantidades por lote (13.593812ms)
+  ✔ relatórios usam período e produzem tela de impressão (53.302996ms)
+  ✔ etiqueta contém QR local e identificação correta (37.951443ms)
+  ✔ menu para celular abre, navega e fecha (66.455897ms)
+✔ formulários integrados no DOM, com API e banco reais de teste (1609.135772ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3316.510213
