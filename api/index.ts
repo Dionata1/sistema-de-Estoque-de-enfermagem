@@ -1,5 +1,10 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { app, initializeServer } from "../server.ts";
+import serverModule from "../dist/server.cjs";
+
+const { app, initializeServer } = serverModule as {
+  app: (req: VercelRequest, res: VercelResponse) => unknown;
+  initializeServer: () => Promise<void>;
+};
 
 let ready: Promise<void> | null = null;
 
