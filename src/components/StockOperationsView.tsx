@@ -198,6 +198,7 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
   };
 
   const handleEditEntry = (entry: StockEntry) => {
+    setActiveTab("entry");
     setEditingEntryId(entry.id);
     setSupplierId(entry.supplier_id);
     setInvoiceNumber(entry.invoice_number || "");
@@ -218,7 +219,9 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
     setEntryLocationId(0);
     setFormError("");
     setFormSuccess(`Editando a entrada #${entry.id}. Revise os dados e salve a correção.`);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    requestAnimationFrame(() => {
+      document.getElementById("stock-entry-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   };
 
   const handleCancelEntryEdit = () => {
@@ -255,6 +258,7 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
     setSaving(true);
 
     try {
+      const wasEditing = editingEntryId !== null;
       const payload = {
         supplier_id: supplierId,
         invoice_number: invoiceNumber || "S/N",
@@ -280,6 +284,11 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
       setInvoiceNumber("");
       setEntryObs("");
       await loadData();
+      if (wasEditing) {
+        requestAnimationFrame(() => {
+          document.getElementById("stock-entries-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      }
     } catch (err) {
       setFormError("Falha de conexão ao processar entrada.");
     } finally {
@@ -408,7 +417,7 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
       {activeTab === "entry" ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Coluna da Esquerda: Formulário de adição de item (2 colunas) */}
-          <div className="lg:col-span-2 bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
+          <div id="stock-entry-form" className="lg:col-span-2 bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-2">
               <PackagePlus className="w-5 h-5 text-blue-600" />
               <span>
@@ -585,7 +594,7 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
               />
             </div>
 
-            <div className="mt-6 border-t border-slate-200 dark:border-slate-800 pt-5">
+            <div id="stock-entries-list" className="mt-6 border-t border-slate-200 dark:border-slate-800 pt-5">
               <div className="flex items-center justify-between gap-3 mb-3">
                 <h4 className="text-sm font-bold text-slate-900 dark:text-white">Entradas já registradas</h4>
                 <span className="text-[11px] text-slate-500">{stockEntries.length} registro(s)</span>
