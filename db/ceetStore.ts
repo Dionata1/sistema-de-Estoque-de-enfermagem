@@ -976,10 +976,25 @@ export async function registerEntryTx(
         "Fornecedor não encontrado ou inativo.",
         "SUPPLIER_NOT_FOUND",
       );
-    const movements: StockMovement[] = [],
-      batches: Batch[] = [],
-      products: Product[] = [];
+
     const now = new Date().toISOString();
+    // Cria o documento primeiro para que cada movimentação fique vinculada a
+    // uma entrada específica, mesmo quando duas notas têm o mesmo número.
+    const entry = (await txInsertReturning(client, "entries", {
+      supplier_id: input.supplier_id,
+      supplier_name: supplier.trade_name || supplier.corporate_name,
+      invoice_number: input.invoice_number || "S/N",
+      user_id: input.user.id,
+      user_name: input.user.name,
+      received_at: now,
+      observations: input.observations || "",
+      items: [],
+    })) as unknown as StockEntry;
+
+    const movements: StockMovement[] = [];
+    const batches: Batch[] = [];
+    const products: Product[] = [];
+    const savedItems: any[] = [];
     for (const item of [...input.items].sort(
       (a, b) => a.product_id - b.product_id,
     )) {
@@ -1003,12 +1018,10 @@ export async function registerEntryTx(
         : prod.location_id || null;
       if (
         locationId &&
-        !(
-          await client.query(
-            "SELECT id FROM locations WHERE id=$1 AND active=true",
-            [locationId],
-          )
-        ).rows.length
+        !(await client.query(
+          "SELECT id FROM locations WHERE id=$1 AND active=true",
+          [locationId],
+        )).rows.length
       )
         domainError("Local de armazenamento inválido.");
       const price = item.unit_price == null ? null : Number(item.unit_price);
@@ -1065,25 +1078,376 @@ export async function registerEntryTx(
           user_name: input.user.name,
           reason: `Entrada NF ${input.invoice_number || "S/N"}; local ${locationId || "não definido"}; custo unitário R$ ${unitCost.toFixed(4)}`,
           batch_number: batch.batch_number,
+          batch_id: batch.id,
+          source_entry_id: entry.id,
           created_at: now,
         })) as unknown as StockMovement,
       );
       batches.push(batch);
       products.push({ ...prod, current_stock: after, updated_at: now });
+      savedItems.push({
+        ...item,
+        product_name: prod.name,
+        product_code: prod.code,
+        batch_number: batch.batch_number,
+        batch_id: batch.id,
+        manufacturing_date: batch.manufacturing_date || manufacturing,
+        expiration_date: batch.expiration_date || expiration,
+        location_id: locationId,
+        unit_price: price,
+        unit_cost: unitCost,
+        quantity: qty,
+      });
     }
-    const entry = (await txInsertReturning(client, "entries", {
-      supplier_id: input.supplier_id,
-      supplier_name: supplier.trade_name || supplier.corporate_name,
-      invoice_number: input.invoice_number || "S/N",
-      user_id: input.user.id,
-      user_name: input.user.name,
-      received_at: now,
-      observations: input.observations || "",
-      items: input.items,
-    })) as unknown as StockEntry;
-    return { entry, movements, batches, products };
+    const updatedEntry = (
+      await client.query("UPDATE entries SET items=$1 WHERE id=$2 RETURNING *", [
+        JSON.stringify(savedItems),
+        entry.id,
+      ])
+    ).rows[0] as StockEntry;
+    return { entry: updatedEntry, movements, batches, products };
   };
   return transaction ? run(transaction) : withTx(run);
+}
+
+export interface UpdateEntryTxResult extends EntryTxResult {
+  previousEntry: StockEntry;
+}
+
+/**
+ * Corrige uma entrada sem apagar o histórico: mantém as movimentações originais
+ * e registra AJUSTES vinculados ao documento. Reduções são limitadas ao saldo
+ * ainda disponível no lote; troca de lote/produto é bloqueada quando há consumo
+ * ou movimentação posterior, evitando reescrever rastreabilidade já utilizada.
+ */
+export async function updateEntryTx(
+  id: number,
+  input: {
+    supplier_id: number;
+    invoice_number: string;
+    observations?: string;
+    user: { id: number; name: string; role?: string; ip?: string };
+    items: StockItemInput[];
+  },
+): Promise<UpdateEntryTxResult> {
+  return withTx(async (client) => {
+    if (!input.items?.length) domainError("Adicione pelo menos um item.");
+    const entry = (
+      await client.query("SELECT * FROM entries WHERE id=$1 FOR UPDATE", [id])
+    ).rows[0] as StockEntry | undefined;
+    if (!entry) domainError("Entrada não encontrada.", "NOT_FOUND", 404);
+    const supplier = (
+      await client.query(
+        "SELECT * FROM suppliers WHERE id=$1 AND active=true",
+        [input.supplier_id],
+      )
+    ).rows[0];
+    if (!supplier)
+      domainError("Fornecedor não encontrado ou inativo.", "SUPPLIER_NOT_FOUND");
+
+    let oldMovements = (
+      await client.query(
+        "SELECT * FROM movements WHERE source_entry_id=$1 AND movement_type='ENTRADA' ORDER BY id FOR UPDATE",
+        [id],
+      )
+    ).rows as any[];
+    if (!oldMovements.length)
+      domainError(
+        "Esta entrada antiga não possui vínculo de rastreabilidade suficiente para edição segura. Consulte o histórico antes de corrigir manualmente.",
+        "ENTRY_TRACE_MISSING",
+        409,
+      );
+    if (oldMovements.some((m) => !m.batch_id))
+      domainError(
+        "Um ou mais lotes desta entrada não puderam ser identificados com segurança. A edição foi bloqueada para proteger o estoque.",
+        "ENTRY_BATCH_TRACE_MISSING",
+        409,
+      );
+
+    const normalized = input.items.map((item) => ({
+      ...item,
+      product_id: Number(item.product_id),
+      quantity: integerQuantity(item.quantity),
+      batch_number: normalizeBatch(item.batch_number),
+      location_id: item.location_id ? Number(item.location_id) : null,
+    }));
+    const savedCurrentItems = Array.isArray(entry.items) ? entry.items : [];
+    const productIds = [...new Set([
+      ...oldMovements.map((m) => Number(m.product_id)),
+      ...savedCurrentItems.map((item: any) => Number(item.product_id)),
+      ...normalized.map((i) => i.product_id),
+    ])].sort((a, b) => a - b);
+    const productRows = new Map<number, any>();
+    for (const productId of productIds)
+      productRows.set(productId, await productForUpdate(client, productId));
+
+    const oldByBatch = new Map<number, { quantity: number; product_id: number; batch_number: string }>();
+    if (savedCurrentItems.length && savedCurrentItems.every((item: any) => Number(item.batch_id) > 0)) {
+      for (const item of savedCurrentItems as any[]) {
+        const key = Number(item.batch_id);
+        const current = oldByBatch.get(key) || {
+          quantity: 0,
+          product_id: Number(item.product_id),
+          batch_number: String(item.batch_number || ""),
+        };
+        current.quantity += Number(item.quantity);
+        oldByBatch.set(key, current);
+      }
+    } else {
+      // Entradas anteriores à coluna de rastreio são reconstruídas a partir
+      // dos movimentos originais vinculados pela migração 0011.
+      for (const movement of oldMovements) {
+        const key = Number(movement.batch_id);
+        const current = oldByBatch.get(key) || {
+          quantity: 0,
+          product_id: Number(movement.product_id),
+          batch_number: String(movement.batch_number || ""),
+        };
+        current.quantity += Number(movement.quantity);
+        oldByBatch.set(key, current);
+      }
+    }
+
+    const newByKey = new Map<string, any>();
+    for (const item of normalized) {
+      const prod = productRows.get(item.product_id);
+      if (!prod?.active) domainError("Produto não encontrado ou inativo.");
+      const expiration = item.expiration_date
+        ? assertDate(item.expiration_date, "Validade")
+        : "";
+      const manufacturing = item.manufacturing_date
+        ? assertDate(item.manufacturing_date, "Fabricação")
+        : "";
+      if (expiration && manufacturing && expiration < manufacturing)
+        domainError("A validade não pode ser anterior à fabricação.");
+      if (expiration && expiration < businessDay() && !prod.simulation_only)
+        domainError("Lote vencido não permitido para este material.");
+      const locationId = item.location_id || prod.location_id || null;
+      if (locationId && !(await client.query(
+        "SELECT id FROM locations WHERE id=$1 AND active=true", [locationId],
+      )).rows.length) domainError("Local de armazenamento inválido.");
+      const price = item.unit_price == null ? null : Number(item.unit_price);
+      if (price != null && (!Number.isFinite(price) || price < 0))
+        domainError("Custo unitário inválido.");
+      const batchNumber = item.batch_number || (await nextBatchNumber(client));
+      const key = `${item.product_id}|${batchNumber.toLowerCase()}|${locationId || 0}`;
+      const prior = newByKey.get(key);
+      if (prior) {
+        if (prior.expiration_date !== expiration || prior.manufacturing_date !== manufacturing)
+          domainError("O mesmo lote foi informado com datas diferentes.");
+        prior.quantity += item.quantity;
+        if (price != null) prior.unit_price = price;
+      } else {
+        newByKey.set(key, {
+          ...item,
+          batch_number: batchNumber,
+          manufacturing_date: manufacturing,
+          expiration_date: expiration,
+          location_id: locationId,
+          unit_price: price,
+          quantity: item.quantity,
+        });
+      }
+    }
+
+    const oldBatchIds = [...oldByBatch.keys()].sort((a, b) => a - b);
+    const oldBatches = new Map<number, any>();
+    for (const batchId of oldBatchIds) {
+      const row = (await client.query(
+        "SELECT * FROM batches WHERE id=$1 FOR UPDATE", [batchId],
+      )).rows[0];
+      if (!row) domainError("Lote vinculado à entrada não foi encontrado.");
+      oldBatches.set(batchId, row);
+    }
+
+    const batchDeltas = new Map<number, number>();
+    const touchedBatchIds = new Set<number>();
+    const savedItems: any[] = [];
+    const now = new Date().toISOString();
+    for (const [key, next] of newByKey) {
+      const [productText, batchText, locationText] = key.split("|");
+      const productId = Number(productText);
+      const locationId = Number(locationText) || null;
+      const oldMatch = [...oldBatches.entries()].find(([, b]) =>
+        Number(b.product_id) === productId &&
+        String(b.batch_number).toLowerCase() === batchText &&
+        Number(b.location_id || 0) === Number(locationId || 0),
+      );
+      let batch: any;
+      if (oldMatch) {
+        const [batchId, oldBatch] = oldMatch;
+        const oldQty = oldByBatch.get(batchId)!.quantity;
+        const delta = Number(next.quantity) - oldQty;
+        if (delta < 0 && Number(oldBatch.quantity) < -delta)
+          domainError(
+            `Não é possível reduzir o lote ${oldBatch.batch_number}: o saldo disponível é ${oldBatch.quantity}, menor que a correção de ${-delta}.`,
+            "ENTRY_STOCK_ALREADY_USED",
+            409,
+          );
+        const otherReceipts = Number((await client.query(
+          "SELECT COUNT(*)::int AS count FROM movements WHERE batch_id=$1 AND movement_type='ENTRADA' AND source_entry_id IS DISTINCT FROM $2",
+          [batchId, id],
+        )).rows[0]?.count || 0);
+        if (
+          (String(oldBatch.expiration_date || "") !== next.expiration_date ||
+            String(oldBatch.manufacturing_date || "") !== next.manufacturing_date) &&
+          (otherReceipts > 0 || Number(oldBatch.quantity) !== oldQty)
+        )
+          domainError(
+            `As datas do lote ${oldBatch.batch_number} não podem ser alteradas porque ele também pertence a outras movimentações.`,
+            "BATCH_SHARED",
+            409,
+          );
+        const newQty = Number(oldBatch.quantity) + delta;
+        batch = (await client.query(
+          "UPDATE batches SET quantity=$1, manufacturing_date=$2, expiration_date=$3, unit_cost=$4 WHERE id=$5 RETURNING *",
+          [newQty, next.manufacturing_date, next.expiration_date,
+            next.unit_price == null ? Number(oldBatch.unit_cost || 0) : next.unit_price, batchId],
+        )).rows[0];
+        batchDeltas.set(batchId, delta);
+        touchedBatchIds.add(batchId);
+      } else {
+        // Se o lote antigo foi substituído, só é seguro removê-lo quando não
+        // há saídas/inventários posteriores e o saldo ainda cobre a entrada.
+        const candidates = (await client.query(
+          "SELECT * FROM batches WHERE product_id=$1 AND lower(btrim(batch_number))=lower(btrim($2)) AND COALESCE(location_id,0)=COALESCE($3,0) FOR UPDATE",
+          [productId, next.batch_number, locationId],
+        )).rows;
+        const existing = candidates[0];
+        const qty = Number(existing?.quantity || 0) + Number(next.quantity);
+        if (existing && String(existing.expiration_date || "") !== next.expiration_date)
+          domainError("O lote já existe com outra validade. Confira os dados.");
+        const unitCost = next.unit_price == null
+          ? Number(existing?.unit_cost || 0)
+          : existing
+            ? (Number(existing.quantity) * Number(existing.unit_cost) + Number(next.quantity) * next.unit_price) / qty
+            : next.unit_price;
+        batch = await txInsertReturning(client, "batches", {
+          ...(existing ? { id: existing.id } : {}),
+          product_id: productId,
+          batch_number: next.batch_number,
+          quantity: qty,
+          manufacturing_date: existing?.manufacturing_date || next.manufacturing_date,
+          expiration_date: next.expiration_date,
+          location_id: locationId,
+          unit_cost: unitCost,
+          created_at: existing?.created_at || now,
+        }, !!existing);
+        batchDeltas.set(Number(batch.id), Number(next.quantity));
+        touchedBatchIds.add(Number(batch.id));
+      }
+      savedItems.push({
+        ...next,
+        batch_id: Number(batch.id),
+        batch_number: batch.batch_number,
+        unit_cost: Number(batch.unit_cost || 0),
+        product_name: productRows.get(productId).name,
+        product_code: productRows.get(productId).code,
+      });
+    }
+
+    // Itens removidos ou transferidos para outro lote precisam ser revertidos.
+    for (const [batchId, old] of oldByBatch) {
+      if (touchedBatchIds.has(batchId)) continue;
+      const batch = oldBatches.get(batchId);
+      const downstream = Number((await client.query(
+        "SELECT COUNT(*)::int AS count FROM movements WHERE product_id=$1 AND movement_type<>'ENTRADA' AND created_at >= $2 AND (batch_id=$3 OR batch_id IS NULL) AND source_entry_id IS DISTINCT FROM $4",
+        [old.product_id, entry.received_at, batchId, id],
+      )).rows[0]?.count || 0);
+      if (downstream > 0 || Number(batch.quantity) < old.quantity)
+        domainError(
+          `O lote ${batch.batch_number} já possui consumo ou ajuste posterior. Não é seguro remover/trocar este item da entrada.`,
+          "ENTRY_BATCH_ALREADY_USED",
+          409,
+        );
+      await client.query("UPDATE batches SET quantity=quantity-$1 WHERE id=$2", [old.quantity, batchId]);
+      batchDeltas.set(batchId, -old.quantity);
+    }
+
+    // O delta agregado de cada produto atualiza o saldo uma única vez e gera
+    // uma movimentação de ajuste por lote, sem apagar os movimentos originais.
+    const productDeltas = new Map<number, number>();
+    for (const [batchId, delta] of batchDeltas) {
+      const batch = oldBatches.get(batchId) || (await client.query("SELECT * FROM batches WHERE id=$1", [batchId])).rows[0];
+      const productId = Number(batch.product_id);
+      productDeltas.set(productId, (productDeltas.get(productId) || 0) + delta);
+    }
+    const adjustmentMovements: StockMovement[] = [];
+    for (const productId of productIds) {
+      const delta = productDeltas.get(productId) || 0;
+      if (!delta) continue;
+      const product = productRows.get(productId);
+      const before = Number(product.current_stock);
+      const after = before + delta;
+      if (after < 0) domainError("A correção deixaria o estoque negativo.", "NEGATIVE_STOCK", 409);
+      await client.query("UPDATE products SET current_stock=$1,updated_at=$2 WHERE id=$3", [after, now, productId]);
+      let running = before;
+      for (const [batchId, batchDelta] of batchDeltas) {
+        const batch = oldBatches.get(batchId) || (await client.query("SELECT * FROM batches WHERE id=$1", [batchId])).rows[0];
+        if (Number(batch.product_id) !== productId || !batchDelta) continue;
+        const nextBalance = running + batchDelta;
+        adjustmentMovements.push((await txInsertReturning(client, "movements", {
+          movement_type: "AJUSTE",
+          product_id: productId,
+          product_name: product.name,
+          product_code: product.code,
+          quantity: Math.abs(batchDelta),
+          balance_before: running,
+          balance_after: nextBalance,
+          user_id: input.user.id,
+          user_name: input.user.name,
+          reason: `Correção da entrada #${id} (NF ${input.invoice_number || entry.invoice_number})`,
+          batch_number: batch.batch_number,
+          batch_id: batchId,
+          source_entry_id: id,
+          created_at: now,
+        })) as unknown as StockMovement);
+        running = nextBalance;
+      }
+    }
+
+    const updated = (await client.query(
+      "UPDATE entries SET supplier_id=$1,supplier_name=$2,invoice_number=$3,observations=$4,items=$5 WHERE id=$6 RETURNING *",
+      [input.supplier_id, supplier.trade_name || supplier.corporate_name,
+        input.invoice_number || "S/N", input.observations || "",
+        JSON.stringify(savedItems), id],
+    )).rows[0] as StockEntry;
+    await insertNewRow("audit_logs", {
+      user_id: input.user.id,
+      user_name: input.user.name,
+      user_role: input.user.role || "ESTOQUE",
+      ip: input.user.ip || "",
+      action: "EDITAR_ENTRADA",
+      entity: "Estoque",
+      entity_id: String(id),
+      details: `Entrada #${id}: NF ${entry.invoice_number} → ${updated.invoice_number}; fornecedor ${entry.supplier_name || entry.supplier_id} → ${updated.supplier_name || updated.supplier_id}; itens ${savedCurrentItems.length} → ${savedItems.length}. Ajustes de saldo registrados sem apagar o histórico.`,
+      result: "SUCESSO",
+      created_at: now,
+    }, client);
+
+    const batches = [] as Batch[];
+    for (const batchId of touchedBatchIds) {
+      const row = (await client.query("SELECT * FROM batches WHERE id=$1", [batchId])).rows[0];
+      if (row) batches.push(row as Batch);
+    }
+    for (const batchId of oldByBatch.keys()) {
+      if (touchedBatchIds.has(batchId)) continue;
+      const row = (await client.query("SELECT * FROM batches WHERE id=$1", [batchId])).rows[0];
+      if (row) batches.push(row as Batch);
+    }
+    const products = productIds.map((productId) => ({
+      ...productRows.get(productId),
+      current_stock: Number(productRows.get(productId).current_stock) + (productDeltas.get(productId) || 0),
+      updated_at: now,
+    })) as Product[];
+    return {
+      entry: updated,
+      previousEntry: entry,
+      movements: adjustmentMovements,
+      batches,
+      products,
+    };
+  });
 }
 
 export async function debitProductLots(
@@ -1142,6 +1506,7 @@ export async function debitProductLots(
         user_name: input.user.name,
         reason: `${input.reason}; custo total R$ ${(part.quantity * Number(part.batch.unit_cost || 0)).toFixed(4)}`,
         batch_number: part.batch.batch_number,
+        batch_id: part.batch.id,
         created_at: new Date().toISOString(),
       })) as unknown as StockMovement,
     );

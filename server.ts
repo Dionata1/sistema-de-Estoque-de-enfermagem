@@ -27,6 +27,7 @@ import {
   insertNewRow,
   saveSettings,
   registerEntryTx,
+  updateEntryTx,
   registerOutputTx,
   registerInventoryTx,
   consumeLessonItemsTx,
@@ -3129,6 +3130,57 @@ app.post(
 app.get("/api/v1/stock/entries", async (_req: Request, res: Response) => {
   res.json({ success: true, data: db.entries });
 });
+
+app.put(
+  "/api/v1/stock/entries/:id",
+  authorize(["ADMIN", "ESTOQUE"]),
+  async (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    const user = (req as any).user as User;
+    const { supplier_id, invoice_number, observations, items } = req.body || {};
+    if (!Number.isSafeInteger(id) || id <= 0)
+      return res.status(400).json({ success: false, message: "Identificador de entrada inválido." });
+    if (!supplier_id || !Array.isArray(items) || !items.length)
+      return res.status(400).json({ success: false, message: "Informe fornecedor e ao menos um item." });
+    try {
+      const result = await updateEntryTx(id, {
+        supplier_id: Number(supplier_id),
+        invoice_number: String(invoice_number || "S/N").trim(),
+        observations: String(observations || ""),
+        user: { id: user.id, name: user.name, role: user.role, ip: req.ip || "" },
+        items: items.map((item: any) => ({
+          product_id: Number(item.product_id),
+          quantity: Number(item.quantity),
+          batch_number: normalizeBatch(item.batch_number),
+          manufacturing_date: item.manufacturing_date || "",
+          expiration_date: item.expiration_date || "",
+          location_id: item.location_id ? Number(item.location_id) : null,
+          unit_price: item.unit_price == null || item.unit_price === "" ? undefined : Number(item.unit_price),
+        })),
+      });
+      result.products.forEach((product: any) => {
+        const cached = db.products.find((row) => row.id === product.id);
+        if (cached) Object.assign(cached, product);
+      });
+      result.batches.forEach((batch: any) => {
+        const index = db.batches.findIndex((row) => row.id === batch.id);
+        if (index >= 0) db.batches[index] = batch;
+        else db.batches.push(batch);
+      });
+      result.movements.forEach((movement: any) => db.movements.unshift(movement));
+      const entryIndex = db.entries.findIndex((row) => row.id === id);
+      if (entryIndex >= 0) db.entries[entryIndex] = result.entry;
+      else db.entries.unshift(result.entry);
+      return res.json({
+        success: true,
+        message: "Entrada corrigida. Os saldos e lotes foram ajustados e o histórico original foi preservado.",
+        data: result.entry,
+      });
+    } catch (error) {
+      return respondTxError(res, error);
+    }
+  },
+);
 
 // 8. SA+ìDAS DE ESTOQUE (/api/v1/stock/outputs) - RF-006 / RN-005 / TEL-009
 app.post(

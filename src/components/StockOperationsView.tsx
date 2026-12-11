@@ -22,6 +22,7 @@ import {
   Product,
   Supplier,
   StockEntryItem,
+  StockEntry,
   StockOutputItem,
   User,
   Batch,
@@ -51,6 +52,8 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
   const [supplierId, setSupplierId] = useState<number>(1);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [entryItems, setEntryItems] = useState<StockEntryItem[]>([]);
+  const [stockEntries, setStockEntries] = useState<StockEntry[]>([]);
+  const [editingEntryId, setEditingEntryId] = useState<number | null>(null);
   const [entryProductId, setEntryProductId] = useState<number>(1);
   const [entryQty, setEntryQty] = useState<number>(10);
   const [entryBatch, setEntryBatch] = useState("");
@@ -66,7 +69,7 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
   // Estados de SAÍDA (TEL-009 / RF-006)
   const [destLocationId, setDestLocationId] = useState<number>(1);
   const [outputReason, setOutputReason] = useState(
-    "Consumo em aula prática de laboratório",
+    "Consumo em reserva de laboratório",
   );
   const [outputItems, setOutputItems] = useState<StockOutputItem[]>([]);
   const [outputProductId, setOutputProductId] = useState<number>(1);
@@ -80,16 +83,18 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
   const loadData = async () => {
     setLoading(true);
     try {
-      const [prods, sups, locs, config] = await Promise.all([
+      const [prods, sups, locs, config, entries] = await Promise.all([
         api.getProducts(),
         api.getSuppliers(),
         api.getLocations(),
         api.getSettings(),
+        api.getStockEntries(),
       ]);
       setFifoMode(!!config.fifo_mode);
       setProducts(prods);
       setSuppliers(sups);
       setAppLocations(locs);
+      setStockEntries(entries);
 
       if (prods.length > 0) {
         setEntryProductId(prods[0].id);
@@ -192,6 +197,46 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
     setSelectedBatchNumber("");
   };
 
+  const handleEditEntry = (entry: StockEntry) => {
+    setEditingEntryId(entry.id);
+    setSupplierId(entry.supplier_id);
+    setInvoiceNumber(entry.invoice_number || "");
+    setEntryObs(entry.observations || "");
+    setEntryItems((entry.items || []).map((item) => ({
+      ...item,
+      batch_number: item.batch_number || "",
+      manufacturing_date: item.manufacturing_date || "",
+      expiration_date: item.expiration_date || "",
+      unit_price: Number(item.unit_price ?? item.unit_cost ?? 0),
+      location_id: item.location_id ?? null,
+    })));
+    setEntryBatch("");
+    setEntryMfgDate("");
+    setEntryExpDate("");
+    setEntryQty(1);
+    setEntryUnitPrice(0);
+    setEntryLocationId(0);
+    setFormError("");
+    setFormSuccess(`Editando a entrada #${entry.id}. Revise os dados e salve a correção.`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleCancelEntryEdit = () => {
+    setEditingEntryId(null);
+    setEntryItems([]);
+    setSupplierId(suppliers[0]?.id || 0);
+    setEntryBatch("");
+    setEntryMfgDate("");
+    setEntryExpDate("");
+    setEntryQty(1);
+    setEntryUnitPrice(0);
+    setEntryLocationId(0);
+    setInvoiceNumber("");
+    setEntryObs("");
+    setFormError("");
+    setFormSuccess("Edição cancelada. Nenhuma alteração foi aplicada.");
+  };
+
   // SUBMETER ENTRADA AO SERVIDOR (RF-005 / RN-008)
   const handleSubmitEntry = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -210,12 +255,15 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
     setSaving(true);
 
     try {
-      const res = await api.createStockEntry({
+      const payload = {
         supplier_id: supplierId,
         invoice_number: invoiceNumber || "S/N",
         observations: entryObs,
         items: entryItems,
-      });
+      };
+      const res = editingEntryId
+        ? await api.updateStockEntry(editingEntryId, payload)
+        : await api.createStockEntry(payload);
 
       if (!res.success) {
         setFormError(res.message || "Erro ao registrar entrada.");
@@ -223,8 +271,11 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
       }
 
       setFormSuccess(
-        `✅ Entrada registrada com sucesso! ${entryItems.length} material(is) abastecido(s).`,
+        editingEntryId
+          ? `Entrada #${editingEntryId} corrigida. Saldos, lotes e histórico foram atualizados.`
+          : `Entrada registrada com sucesso! ${entryItems.length} material(is) abastecido(s).`,
       );
+      setEditingEntryId(null);
       setEntryItems([]);
       setInvoiceNumber("");
       setEntryObs("");
@@ -300,7 +351,7 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Realize entradas com notas fiscais, controle de lotes e saídas para
-            aulas práticas com regra FEFO/FIFO.
+            reservas de laboratório com regra FEFO/FIFO.
           </p>
         </div>
 
@@ -361,13 +412,20 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
             <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-2">
               <PackagePlus className="w-5 h-5 text-blue-600" />
               <span>
-                Dados do Recebimento &bull; Entrada no Estoque (RF-005)
+                {editingEntryId
+                  ? `Corrigir Entrada #${editingEntryId}`
+                  : "Dados do Recebimento • Entrada no Estoque (RF-005)"}
               </span>
             </h3>
             <p className="text-xs text-slate-500 mb-5">
               Selecione o fornecedor, informe o número do documento/NF e
-              adicione os lotes de recebimento.
+              adicione os lotes de recebimento. Entradas anteriores podem ser corrigidas com rastreabilidade.
             </p>
+            {editingEntryId && (
+              <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                A correção será registrada no histórico. Se um lote já tiver sido consumido, o sistema bloqueará alterações que possam comprometer a rastreabilidade ou deixar o saldo negativo.
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
               <div>
@@ -526,6 +584,31 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
                 className="w-full px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
               />
             </div>
+
+            <div className="mt-6 border-t border-slate-200 dark:border-slate-800 pt-5">
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">Entradas já registradas</h4>
+                <span className="text-[11px] text-slate-500">{stockEntries.length} registro(s)</span>
+              </div>
+              {stockEntries.length === 0 ? (
+                <p className="text-xs text-slate-500">Nenhuma entrada registrada.</p>
+              ) : (
+                <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                  {[...stockEntries]
+                    .sort((a, b) => new Date(b.received_at).getTime() - new Date(a.received_at).getTime())
+                    .slice(0, 20)
+                    .map((entry) => (
+                    <div key={entry.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 dark:text-white">NF {entry.invoice_number} • Entrada #{entry.id}</p>
+                        <p className="text-[11px] text-slate-500">{entry.supplier_name || suppliers.find((s) => s.id === entry.supplier_id)?.trade_name || "Fornecedor"} • {new Date(entry.received_at).toLocaleDateString("pt-BR")} • {(entry.items || []).length} item(ns)</p>
+                      </div>
+                      <button type="button" onClick={() => handleEditEntry(entry)} disabled={saving} className="shrink-0 rounded-lg px-3 py-2 text-[11px] font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300">Editar Entrada</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Coluna da Direita: Lista de Itens Prontos para Gravar */}
@@ -604,19 +687,29 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
                 disabled={entryItems.length === 0 || saving}
                 className="w-full py-3 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 dark:disabled:bg-slate-800 text-white shadow-md shadow-emerald-500/20 transition-all disabled:cursor-not-allowed"
               >
-                Confirmar Entrada de Estoque (RF-005)
+                {editingEntryId ? "Salvar Correções da Entrada" : "Confirmar Entrada de Estoque (RF-005)"}
               </button>
+              {editingEntryId && (
+                <button
+                  type="button"
+                  onClick={handleCancelEntryEdit}
+                  disabled={saving}
+                  className="w-full mt-2 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                >
+                  Cancelar Edição
+                </button>
+              )}
             </div>
           </div>
         </div>
       ) : (
-        /* TELA DE SAÍDA / CONSUMO EM AULAS PRÁTICAS (TEL-009 / RF-006 / RN-016 FEFO) */
+        /* TELA DE SAÍDA / CONSUMO EM RESERVA DE LABORATÓRIO (TEL-009 / RF-006 / RN-016 FEFO) */
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Coluna da Esquerda: Formulário de Saída */}
           <div className="lg:col-span-2 bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-2">
               <PackageMinus className="w-5 h-5 text-amber-600" />
-              <span>Saída para Aulas Práticas e Laboratórios (RF-006)</span>
+              <span>Saída para Reserva de Laboratório (RF-006)</span>
             </h3>
             <p className="text-xs text-slate-500 mb-5">
               Toda saída consome prioritariamente o lote com vencimento mais

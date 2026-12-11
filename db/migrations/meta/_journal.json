@@ -78,6 +78,13 @@
       "when": 1795454112237,
       "tag": "0010_owner_principal",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796921054044,
+      "tag": "0011_stock_entry_edit_trace",
+      "breakpoints": true
     }
   ]
 }

@@ -105,6 +105,7 @@ export interface Batch {
   id: number;
   location_id?: number | null;
   unit_cost?: number;
+  batch_id?: number;
   batch_number: string;
   manufacturing_date: string;
   expiration_date: string;
@@ -148,6 +149,7 @@ export interface StockEntryItem {
   product_code?: string;
   location_id?: number | null;
   unit_cost?: number;
+  batch_id?: number;
   batch_number: string;
   manufacturing_date: string;
   expiration_date: string;
@@ -199,6 +201,8 @@ export interface StockMovement {
   user_name: string;
   reason?: string;
   batch_number?: string;
+  batch_id?: number;
+  source_entry_id?: number;
   created_at: string;
 }
 
@@ -278,7 +282,7 @@ export interface PurchaseSuggestion {
   priority: "ALTA" | "MEDIA" | "BAIXA";
 }
 
-// --- Novas Entidades (Patrimônio, Aulas, Empréstimos, Manutenção, etc.) ---
+// --- Novas Entidades (Patrimônio, Reservas de Laboratório, Empréstimos e outros registros.) ---
 export type SupportCategory =
   | "Sistema"
   | "Computador"

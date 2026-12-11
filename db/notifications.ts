@@ -61,22 +61,6 @@ export async function alertsFor(actor: Actor): Promise<Notice[]> {
         target: "loans",
       });
   }
-  if (["ADMIN", "ESTOQUE", "TECNICO"].includes(actor.role)) {
-    const orders = (
-      await pool.query(
-        "SELECT * FROM maintenances WHERE status NOT IN ('Atendido','Cancelado','Sem reparo') AND expected_return_date<$1",
-        [today],
-      )
-    ).rows;
-    for (const m of orders)
-      notices.push({
-        key: "maintenance:" + m.id,
-        title: "Manutenção #" + m.id,
-        detail: m.reason,
-        type: "MANUTENCAO",
-        target: "maintenance",
-      });
-  }
   return notices;
 }
 export async function dispatchNotifications(actor: Actor) {

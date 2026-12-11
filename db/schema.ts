@@ -314,8 +314,13 @@ export const movements = pgTable("movements", {
   user_name: text("user_name").notNull(),
   reason: text("reason"),
   batch_number: text("batch_number"),
+  batch_id: bigint("batch_id", { mode: "number" }).references(() => batches.id),
+  source_entry_id: bigint("source_entry_id", { mode: "number" }).references(() => entries.id),
   created_at: text("created_at").notNull(),
-});
+}, (t) => [
+  index("movements_batch_id_idx").on(t.batch_id),
+  index("movements_source_entry_id_idx").on(t.source_entry_id),
+]);
 
 // ---------------------------------------------------------------------------
 // 9. entries (StockEntry)

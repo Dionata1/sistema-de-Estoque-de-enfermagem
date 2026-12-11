@@ -190,7 +190,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Acompanhe indicadores em tempo real, materiais críticos, validade de
-            lotes e consumo nas aulas práticas.
+            lotes e consumo nas reservas de laboratório.
           </p>
         </div>
 
@@ -364,22 +364,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <div
-          onClick={() => onNavigateTab("maintenance")}
-          className="cursor-pointer p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-4 hover:scale-[1.02] transition-transform"
-        >
-          <div className="w-12 h-12 rounded-xl bg-red-100 dark:bg-red-900/30 text-red-600 flex items-center justify-center shrink-0">
-            <AlertTriangle className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">
-              Manutenções Pendentes
-            </p>
-            <p className="text-xl font-black text-slate-900 dark:text-white">
-              {stats.pending_maintenances_count || 0}
-            </p>
-          </div>
-        </div>
       </div>
 
       {/* Gráficos Recharts e Resumos Estratégicos */}

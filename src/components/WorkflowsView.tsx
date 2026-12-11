@@ -20,7 +20,6 @@ const tabs = [
   ["kit", "Kits por aula"],
   ["reservation", "Reservas"],
   ["purchase", "Pedidos e cotações"],
-  ["maintenance_plan", "Manutenção recorrente"],
   ["stockrooms", "Estoque por local"],
   ["analytics", "Consumo e custos"],
   ["notifications", "Avisos"],
@@ -37,7 +36,7 @@ export const WorkflowsView: React.FC<{
       ) || location.hash.startsWith("#ceet=")
         ? "scanner"
         : currentUser.role === "TECNICO"
-          ? "maintenance_plan"
+          ? "scanner"
           : "students",
     ),
     [error, setError] = useState(""),
@@ -109,10 +108,6 @@ export const WorkflowsView: React.FC<{
         ["purchase"].includes(key) &&
         !["ADMIN", "ESTOQUE", "COORDENACAO"].includes(currentUser.role)
       ) &&
-      !(
-        key === "maintenance_plan" &&
-        !["ADMIN", "ESTOQUE", "TECNICO"].includes(currentUser.role)
-      ) &&
       !(key === "analytics" && currentUser.role === "TECNICO"),
   );
   const action = async (
@@ -142,7 +137,7 @@ export const WorkflowsView: React.FC<{
         setter(value);
     };
     try {
-      if (["kit", "reservation", "purchase", "maintenance_plan"].includes(tab))
+      if (["kit", "reservation", "purchase"].includes(tab))
         apply(setRecords, await api.action("/workflows/" + tab));
       if (tab === "students") apply(setStudents, await api.getStudents());
       if (tab === "stockrooms")
@@ -654,7 +649,7 @@ export const WorkflowsView: React.FC<{
           )}
         </>
       )}
-      {["kit", "reservation", "purchase", "maintenance_plan"].includes(tab) && (
+      {["kit", "reservation", "purchase"].includes(tab) && (
         <>
           <Panel title={editing ? "Editar registro" : "Novo registro"}>
             <form className="space-y-4" onSubmit={saveRecord}>
@@ -930,62 +925,7 @@ export const WorkflowsView: React.FC<{
                   </fieldset>
                 </>
               )}
-              {tab === "maintenance_plan" && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Equipamento">
-                    <select
-                      required
-                      className={inputClass}
-                      value={form.data.patrimony_id || ""}
-                      onChange={(e) =>
-                        updateData({ patrimony_id: Number(e.target.value) })
-                      }
-                    >
-                      <option value="">Selecione</option>
-                      {options(lookup.patrimonies)}
-                    </select>
-                  </Field>
-                  <Field label="Tipo">
-                    <select
-                      className={inputClass}
-                      value={form.data.type || "Preventiva"}
-                      onChange={(e) => updateData({ type: e.target.value })}
-                    >
-                      {[
-                        "Preventiva",
-                        "Calibração",
-                        "Inspeção",
-                        "Higienização",
-                      ].map((t) => (
-                        <option key={t}>{t}</option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Próxima data">
-                    <input
-                      required
-                      type="date"
-                      className={inputClass}
-                      value={form.data.next_date || ""}
-                      onChange={(e) =>
-                        updateData({ next_date: e.target.value })
-                      }
-                    />
-                  </Field>
-                  <Field label="Repetir a cada quantos dias">
-                    <input
-                      required
-                      type="number"
-                      min="1"
-                      className={inputClass}
-                      value={form.data.interval_days || 180}
-                      onChange={(e) =>
-                        updateData({ interval_days: Number(e.target.value) })
-                      }
-                    />
-                  </Field>
-                </div>
-              )}
+
               <div className="flex gap-3">
                 <button className={buttonClass} disabled={busy}>
                   Salvar
@@ -1013,20 +953,6 @@ export const WorkflowsView: React.FC<{
               </div>
             </form>
           </Panel>
-          {tab === "maintenance_plan" && (
-            <button
-              disabled={busy}
-              className={buttonClass}
-              onClick={() =>
-                action(
-                  () => api.action("/maintenance-plans/run", "POST", {}),
-                  "Planos vencidos processados. Ordens abertas não são duplicadas.",
-                )
-              }
-            >
-              Gerar ordens dos planos vencidos
-            </button>
-          )}
           <DataTable
             rows={records}
             columns={[
@@ -1040,9 +966,7 @@ export const WorkflowsView: React.FC<{
                     ? new Date(r.data.starts_at).toLocaleString("pt-BR") +
                       " a " +
                       new Date(r.data.ends_at).toLocaleString("pt-BR")
-                    : tab === "maintenance_plan"
-                      ? `Próxima: ${r.data.next_date} | ${r.data.interval_days} dias`
-                      : tab === "purchase"
+                    : tab === "purchase"
                         ? `R$ ${(r.data.items || []).reduce((n: number, i: any) => n + i.quantity * i.unit_price, 0).toFixed(2)} | ${(r.data.items || []).length} itens`
                         : `${r.data.items?.length || 0} itens | base ${r.data.base_students} alunos`,
               },

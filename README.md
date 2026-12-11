@@ -110,3 +110,8 @@ Os testes de integração usam um PostgreSQL descartável, com as migrações j�
 Veja `docs/VALIDACAO.md` e `docs/ALTERACOES.md`. A suíte histórica foi mantida para consulta em `tests/`; `test:legacy` conserva o comando anterior, cujas expectativas podem não corresponder às novas regras de inativação, contagem e backup.
 
 Os testes de formulário podem ser executados com `npm run test:ui`, usando `CEET_UI_BASE_URL` para uma instância local com a base descartável e as contas da suíte de integração. Eles não devem ser usados contra a instalação da instituição.
+
+
+## Revisão de dezembro de 2026
+
+Antes de publicar esta revisão, faça backup do banco Neon e aplique `db/migrations/0011_stock_entry_edit_trace.sql`. A edição de entradas exige as colunas de rastreio dessa migração. Execute lint, testes e build com Node compatível com `engines` em `package.json`.

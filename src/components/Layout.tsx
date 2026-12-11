@@ -36,7 +36,6 @@ import {
   Building2,
   Stethoscope,
   HeartPulse,
-  Wrench,
   GraduationCap,
   ArrowRightLeft,
   ShieldAlert,
@@ -180,14 +179,8 @@ export const Layout: React.FC<LayoutProps> = ({
           roles: ["ADMIN", "ESTOQUE", "TECNICO", "COORDENACAO"],
         },
         {
-          id: "maintenance",
-          label: "Manutenção",
-          icon: Wrench,
-          roles: ["ADMIN", "ESTOQUE", "TECNICO"],
-        },
-        {
           id: "lessons",
-          label: "Aulas Práticas",
+          label: "Reserva de Laboratório",
           icon: GraduationCap,
           roles: ["ADMIN", "PROFESSOR", "COORDENACAO", "ESTOQUE"],
         },

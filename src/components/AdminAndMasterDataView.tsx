@@ -486,7 +486,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
     });
   };
 
-  // CADASTRO DE TURMA (TEL-014 / aula prática)
+  // CADASTRO DE TURMA (TEL-014 / reserva de laboratório)
   // Chave natural composta: nome + ano + turno. `lessons.class_id` é NOT NULL e
   // referencia esta tabela, então é daqui que saem as turmas do select de Aulas.
   const handleSaveClassGroup = async (e: React.FormEvent) => {
@@ -667,7 +667,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
             {activeSection === "locations" &&
               "Localizações e Setores (Laboratórios)"}
             {activeSection === "units" && "Unidades de Medida Cadastradas"}
-            {activeSection === "class-groups" && "Turmas (Aulas Práticas)"}
+            {activeSection === "class-groups" && "Turmas (Reserva de Laboratório)"}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {activeSection === "categories" &&
@@ -689,7 +689,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
             {activeSection === "units" &&
               "Defina as unidades de medida oficiais (Frasco, Unidade, Caixa) para padronização do estoque."}
             {activeSection === "class-groups" &&
-              "Cadastre as turmas que recebem as aulas práticas. Sem turma cadastrada, o agendamento fica bloqueado."}
+              "Cadastre as turmas vinculadas às reservas de laboratório. Sem turma cadastrada, o agendamento fica bloqueado."}
           </p>
         </div>
       </div>
@@ -857,7 +857,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
         </div>
       )}
 
-      {/* SEÇÃO: TURMAS (AULAS PRÁTICAS) */}
+      {/* SEÇÃO: TURMAS (RESERVA DE LABORATÓRIO) */}
       {activeSection === "class-groups" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
@@ -865,9 +865,9 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
               Nova Turma
             </h3>
             <p className="text-[11px] text-slate-400 mb-4">
-              A aula prática exige uma turma cadastrada. A lista abaixo é a
+              A reserva de laboratório exige uma turma cadastrada. A lista abaixo é a
               mesma que aparece no select de{" "}
-              <strong>Gestão Operacional &gt; Aulas Práticas</strong>.
+              <strong>Gestão Operacional &gt; Reserva de Laboratório</strong>.
             </p>
             <form onSubmit={handleSaveClassGroup} className="space-y-3">
               <div>
@@ -946,7 +946,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
             {classGroups.length === 0 ? (
               <p className="text-xs text-amber-600 dark:text-amber-400">
                 Nenhuma turma cadastrada. Sem uma turma válida não é possível
-                agendar aula prática — o servidor recusa o registro com HTTP
+                agendar a reserva — o servidor recusa o registro com HTTP
                 400.
               </p>
             ) : (

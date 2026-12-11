@@ -25,3 +25,8 @@ Nos formulários foram exercitados: onze rotinas, importação real de alunos po
 - O build emitiu aviso sobre o tamanho do JavaScript principal, aproximadamente 2 MB antes de compressão. O aviso não impediu a compilação.
 - Não houve publicação nem aplicação das migrações no ambiente da instituição.
 - A suíte histórica não foi usada como critério de aprovação, pois contém expectativas anteriores às novas regras de inventário, inativação e backup.
+
+
+## Ajustes de dezembro de 2026
+
+Esta revisão adiciona a migração 0011 e a edição transacional de entradas. A validação automatizada desta revisão ainda está pendente; não reutilize os resultados de 18/11/2026 como evidência de aprovação destas mudanças. Antes de produção, instalar dependências com a versão de Node exigida pelo projeto, executar lint/testes/build e aplicar a migração 0011 após backup confirmado do banco. Entradas históricas sem vínculo inequívoco de lote/movimentação serão exibidas, mas a edição será bloqueada para não corromper a rastreabilidade.

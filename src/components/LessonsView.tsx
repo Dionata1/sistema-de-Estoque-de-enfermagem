@@ -161,7 +161,7 @@ export const LessonsView: React.FC<{ currentUser: User }> = ({
     );
   return (
     <div className="space-y-5 text-slate-900 dark:text-white">
-      <h2 className="text-2xl font-bold">Aulas práticas</h2>
+      <h2 className="text-2xl font-bold">Reserva de Laboratório</h2>
       {error && <Notice error>{error}</Notice>}
       <div className="flex gap-3">
         <button className={buttonClass} onClick={() => setOpen(!open)}>

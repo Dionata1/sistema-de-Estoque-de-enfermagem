@@ -37,3 +37,10 @@ Importação com prévia, kits de aula, reservas de locais e equipamentos, termo
 ## Limites de entrega
 
 Não foram alterados dados da instituição nem feita publicação. SMTP e agendamento precisam ser configurados no destino. Transmissão de tela entre computadores, leitura por câmera real e instalação em dispositivos precisam de homologação no ambiente de uso. A estrutura pode abrir sem conexão, mas os dados e as movimentações exigem internet.
+
+## Ajustes solicitados — dezembro de 2026
+
+- Entrada de estoque: consulta das entradas registradas e edição de fornecedor, nota fiscal, observações, itens, quantidades, lotes, datas, local e custo. A correção preserva os movimentos originais e registra ajustes auditáveis. Reduções são limitadas ao saldo disponível; alterações de lote que afetem rastreabilidade de consumo posterior são bloqueadas.
+- “Aulas Práticas” foi renomeado para “Reserva de Laboratório” nas áreas visíveis da navegação, cadastro de turmas, tela e movimentação.
+- A opção de Manutenção foi retirada do menu, do painel e das rotinas visíveis. As tabelas e registros históricos de manutenção permanecem preservados no banco.
+- Migração 0011 adiciona vínculos de movimentação com o lote e com a entrada, incluindo preenchimento retroativo apenas quando a correspondência é inequívoca.

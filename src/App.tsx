@@ -30,7 +30,6 @@ import { PrivacyPolicyModal } from "./components/PrivacyPolicyModal";
 
 // Novos Módulos Operacionais CEET (Cap. 2 / 3 / 4)
 import { PatrimonyView } from "./components/PatrimonyView";
-import { MaintenanceView } from "./components/MaintenanceView";
 import { LessonsView } from "./components/LessonsView";
 import { LoansView } from "./components/LoansView";
 import { OccurrencesView } from "./components/OccurrencesView";
@@ -67,7 +66,7 @@ export default function App() {
   const [alerts, setAlerts] = useState<
     {
       id: string;
-      type: "CRITICO" | "VENCIDO" | "A_VENCER" | "ATRASO" | "MANUTENCAO";
+      type: "CRITICO" | "VENCIDO" | "A_VENCER" | "ATRASO";
       title: string;
       subtitle: string;
     }[]
@@ -247,8 +246,6 @@ export default function App() {
         return <PurchasesView />;
       case "patrimony":
         return <PatrimonyView currentUser={currentUser} />;
-      case "maintenance":
-        return <MaintenanceView currentUser={currentUser} />;
       case "lessons":
         return <LessonsView currentUser={currentUser} />;
       case "loans":
@@ -411,7 +408,6 @@ export default function App() {
                           {a.type === "VENCIDO" && "LOTE VENCIDO"}
                           {a.type === "CRITICO" && "ESTOQUE CRÍTICO"}
                           {a.type === "ATRASO" && "DEVOLUÇÃO ATRASADA"}
-                          {a.type === "MANUTENCAO" && "MANUTENÇÃO PENDENTE"}
                           {a.type === "A_VENCER" && "LOTE A VENCER"}
                         </span>
                       </div>

@@ -480,6 +480,16 @@ class ApiService {
     return res.data || [];
   }
 
+  async updateStockEntry(
+    id: number,
+    entryData: Partial<StockEntry>,
+  ): Promise<ApiResponse<StockEntry>> {
+    return this.request(`${this.baseUrl}/stock/entries/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(entryData),
+    });
+  }
+
   async createStockOutput(
     outputData: Partial<StockOutput>,
   ): Promise<ApiResponse<StockOutput>> {
@@ -579,7 +589,7 @@ class ApiService {
 
   /**
    * Diretório de usuários (id, nome e papel) para as telas que precisam
-   * exibir/selecionar o responsável — Aulas, Manutenção, Ocorrências e
+   * exibir/selecionar o responsável — Reservas de Laboratório, Ocorrências e
    * Patrimônio. Não substitui `getUsers()`: a gestão de contas é só do ADMIN.
    */
   async getUserOptions(): Promise<Pick<User, "id" | "name" | "role">[]> {
@@ -831,7 +841,7 @@ class ApiService {
     });
   }
 
-  // --- Módulo: Aulas Práticas ---
+  // --- Módulo: Reserva de Laboratório ---
   async getLessons(): Promise<Lesson[]> {
     const res = await this.request<Lesson[]>(`${this.baseUrl}/lessons`);
     return res.data || [];
