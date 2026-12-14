@@ -102,6 +102,12 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
       ? editingEntryItemIndex
       : null;
 
+  useEffect(() => {
+    if (editingEntryItemIndex !== null && activeEditingItemIndex === null) {
+      setEditingEntryItemIndex(null);
+    }
+  }, [editingEntryItemIndex, activeEditingItemIndex]);
+
   const loadData = async () => {
     setLoading(true);
     try {
@@ -192,9 +198,11 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
       setFormSuccess("Material atualizado na lista. Revise e salve a entrada para aplicar.");
 
     } else {
+      setEditingEntryItemIndex(null);
       setEntryItems((prev) => [...prev, newItem]);
     }
     resetEntryItemForm();
+
   };
 
   const handleEditEntryItem = (index: number) => {
@@ -337,6 +345,7 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
           : `Entrada registrada com sucesso! ${entryItems.length} material(is) abastecido(s).`,
       );
       setEditingEntryId(null);
+      setEditingEntryItemIndex(null);
       setEntryItems([]);
       setInvoiceNumber("");
       setEntryObs("");
