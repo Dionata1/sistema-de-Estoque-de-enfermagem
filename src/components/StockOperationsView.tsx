@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Sistema de Estoque de Enfermagem CEET
  * Telas TEL-008 e TEL-009 - Controle de Entradas e Saídas de Estoque com FEFO/FIFO e Proteção de Saldo Negativo
  * (RF-005 / RF-006 / RN-005 a RN-008 / RN-013 a RN-016)
@@ -14,6 +14,7 @@ import {
   FileSpreadsheet,
   PackageMinus,
   PackagePlus,
+  Pencil,
   Plus,
   Trash2,
   Truck,
@@ -54,6 +55,7 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
   const [entryItems, setEntryItems] = useState<StockEntryItem[]>([]);
   const [stockEntries, setStockEntries] = useState<StockEntry[]>([]);
   const [editingEntryId, setEditingEntryId] = useState<number | null>(null);
+  const [editingEntryItemIndex, setEditingEntryItemIndex] = useState<number | null>(null);
   const [entryProductId, setEntryProductId] = useState<number>(1);
   const [entryQty, setEntryQty] = useState<number>(10);
   const [entryBatch, setEntryBatch] = useState("");
@@ -121,7 +123,17 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
     setActiveTab(initialMode);
   }, [initialMode]);
 
-  // ADICIONAR ITEM À LISTA DE ENTRADA
+  const resetEntryItemForm = () => {
+    setEntryProductId(products[0]?.id || 1);
+    setEntryQty(10);
+    setEntryBatch("");
+    setEntryMfgDate(new Date().toISOString().split("T")[0]);
+    setEntryExpDate("");
+    setEntryUnitPrice(0);
+    setEntryLocationId(0);
+  };
+
+  // ADICIONAR/ATUALIZAR ITEM NA LISTA DE ENTRADA
   const handleAddEntryItem = () => {
     setFormError("");
     if (!Number.isSafeInteger(entryQty) || entryQty <= 0) {
@@ -131,10 +143,8 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
     const prod = products.find((p) => p.id === entryProductId);
     if (!prod) return;
 
-    if (new Date(entryExpDate) < new Date(entryMfgDate)) {
-      setFormError(
-        "A data de validade não pode ser anterior à data de fabricação (RN-014).",
-      );
+    if (entryMfgDate && entryExpDate && new Date(entryExpDate) < new Date(entryMfgDate)) {
+      setFormError("A data de validade não pode ser anterior à data de fabricação (RN-014).");
       return;
     }
 
@@ -153,9 +163,39 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
       location_id: entryLocationId || undefined,
     };
 
-    setEntryItems([...entryItems, newItem]);
-    setEntryQty(10);
-    setEntryBatch("");
+    if (editingEntryItemIndex !== null) {
+      setEntryItems((prev) =>
+        prev.map((it, i) => (i === editingEntryItemIndex ? { ...it, ...newItem } : it)),
+      );
+      setEditingEntryItemIndex(null);
+      setFormSuccess("Material atualizado na lista. Revise e salve a entrada para aplicar.");
+    } else {
+      setEntryItems((prev) => [...prev, newItem]);
+    }
+    resetEntryItemForm();
+  };
+
+  const handleEditEntryItem = (index: number) => {
+    const item = entryItems[index];
+    if (!item) return;
+    setFormError("");
+    setEditingEntryItemIndex(index);
+    setEntryProductId(item.product_id);
+    setEntryQty(Number(item.quantity));
+    setEntryBatch(item.batch_number || "");
+    setEntryMfgDate(item.manufacturing_date || "");
+    setEntryExpDate(item.expiration_date || "");
+    setEntryUnitPrice(Number(item.unit_price ?? item.unit_cost ?? 0));
+    setEntryLocationId(item.location_id ? Number(item.location_id) : 0);
+    requestAnimationFrame(() => {
+      document.getElementById("stock-entry-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+
+  const handleCancelEntryItemEdit = () => {
+    setEditingEntryItemIndex(null);
+    resetEntryItemForm();
+    setFormError("");
   };
 
   // ADICIONAR ITEM À LISTA DE SAÍDA (Com validação RN-005 - Nunca Negativo)
@@ -200,6 +240,7 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
   const handleEditEntry = (entry: StockEntry) => {
     setActiveTab("entry");
     setEditingEntryId(entry.id);
+    setEditingEntryItemIndex(null);
     setSupplierId(entry.supplier_id);
     setInvoiceNumber(entry.invoice_number || "");
     setEntryObs(entry.observations || "");
@@ -211,12 +252,7 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
       unit_price: Number(item.unit_price ?? item.unit_cost ?? 0),
       location_id: item.location_id ?? null,
     })));
-    setEntryBatch("");
-    setEntryMfgDate("");
-    setEntryExpDate("");
-    setEntryQty(1);
-    setEntryUnitPrice(0);
-    setEntryLocationId(0);
+    resetEntryItemForm();
     setFormError("");
     setFormSuccess(`Editando a entrada #${entry.id}. Revise os dados e salve a correção.`);
     requestAnimationFrame(() => {
@@ -226,14 +262,10 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
 
   const handleCancelEntryEdit = () => {
     setEditingEntryId(null);
+    setEditingEntryItemIndex(null);
     setEntryItems([]);
     setSupplierId(suppliers[0]?.id || 0);
-    setEntryBatch("");
-    setEntryMfgDate("");
-    setEntryExpDate("");
-    setEntryQty(1);
-    setEntryUnitPrice(0);
-    setEntryLocationId(0);
+    resetEntryItemForm();
     setInvoiceNumber("");
     setEntryObs("");
     setFormError("");
@@ -245,6 +277,11 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
     e.preventDefault();
     setFormError("");
     setFormSuccess("");
+
+    if (editingEntryItemIndex !== null) {
+      setFormError("Conclua ou cancele a edição do material antes de salvar a entrada.");
+      return;
+    }
 
     if (entryItems.length === 0) {
       setFormError(
@@ -468,10 +505,15 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/80 space-y-4">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Adicionar Material à Fatura (RN-015 Lotes &amp; RN-014 Validade)
-              </h4>
+            <div className={`p-4 rounded-2xl border space-y-4 ${editingEntryItemIndex !== null ? "bg-amber-50/60 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800" : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80"}`}>
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  {editingEntryItemIndex !== null ? `Editando material #${editingEntryItemIndex + 1} da fatura` : "Adicionar Material à Fatura (RN-015 Lotes & RN-014 Validade)"}
+                </h4>
+                {editingEntryItemIndex !== null && (
+                  <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">Edição individual</span>
+                )}
+              </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -543,41 +585,33 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex justify-end">
-                <label className="block text-xs font-bold">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                   Local de armazenamento
                   <select
                     value={entryLocationId}
                     onChange={(e) => setEntryLocationId(Number(e.target.value))}
-                    className="w-full rounded-xl border p-2 dark:bg-slate-900"
+                    className="w-full mt-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                   >
                     <option value={0}>Local padrão do material</option>
                     {appLocations.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name}
-                      </option>
+                      <option key={l.id} value={l.id}>{l.name}</option>
                     ))}
                   </select>
                 </label>
-                <label className="block text-xs font-bold">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                   Custo unitário (R$)
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={entryUnitPrice}
-                    onChange={(e) => setEntryUnitPrice(Number(e.target.value))}
-                    className="w-full rounded-xl border p-2 dark:bg-slate-900"
-                  />
+                  <input type="number" min="0" step="0.01" value={entryUnitPrice} onChange={(e) => setEntryUnitPrice(Number(e.target.value))} className="w-full mt-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" />
                 </label>
-                <button
-                  type="button"
-                  onClick={handleAddEntryItem}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Adicionar à Lista de Entrada</span>
-                </button>
+                <div className="flex gap-2 justify-end">
+                  {editingEntryItemIndex !== null && (
+                    <button type="button" onClick={handleCancelEntryItemEdit} className="px-4 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300">Cancelar edição</button>
+                  )}
+                  <button type="button" onClick={handleAddEntryItem} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm ${editingEntryItemIndex !== null ? "bg-amber-600 hover:bg-amber-700" : "bg-blue-600 hover:bg-blue-700"}`}>
+                    <Plus className="w-4 h-4" />
+                    <span>{editingEntryItemIndex !== null ? "Atualizar Material" : "Adicionar à Lista de Entrada"}</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -637,49 +671,34 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
               ) : (
                 <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                   {entryItems.map((item, idx) => {
-                    const product = products.find(
-                      (p) => p.id === item.product_id,
-                    );
+                    const product = products.find((p) => p.id === item.product_id);
+                    const isEditing = editingEntryItemIndex === idx;
                     return (
                       <div
-                        key={idx}
-                        className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex items-center gap-3"
+                        key={`${item.product_id}-${item.batch_number || "sem-lote"}-${idx}`}
+                        className={`p-3 rounded-xl border flex items-center gap-3 ${isEditing ? "border-amber-400 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-700 ring-1 ring-amber-300" : "border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40"}`}
                       >
                         <div className="w-10 h-10 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 shrink-0">
                           {product?.image ? (
-                            <img
-                              src={product.image}
-                              className="w-full h-full object-cover"
-                            />
+                            <img src={product.image} className="w-full h-full object-cover" />
                           ) : (
                             <div className="w-full h-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-slate-300">
                               <Plus className="w-4 h-4" />
                             </div>
                           )}
                         </div>
-                        <div className="flex-1">
-                          <p className="text-xs font-bold text-slate-900 dark:text-white">
-                            [{item.product_code}] {item.product_name}
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            Lote: {item.batch_number} &bull; Validade:{" "}
-                            {item.expiration_date}
-                          </p>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">[{item.product_code}] {item.product_name}</p>
+                          <p className="text-[11px] text-slate-500">Lote: {item.batch_number || "automático"} &bull; Validade: {item.expiration_date || "?"} &bull; Qtd: {item.quantity}</p>
+                          {isEditing && <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300 mt-0.5">Editando este material</p>}
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-blue-600 dark:text-blue-400">
-                            +{item.quantity} un
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEntryItems(
-                                entryItems.filter((_, i) => i !== idx),
-                              )
-                            }
-                            className="text-slate-400 hover:text-red-500"
-                          >
-                            <Trash2 className="w-4 h-4" />
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-xs font-bold text-blue-600 dark:text-blue-400">+{item.quantity} un</span>
+                          <button type="button" aria-label={`Editar material ${item.product_name || item.product_code || idx + 1}`} onClick={() => handleEditEntryItem(idx)} disabled={saving} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 disabled:opacity-50">
+                            <Pencil className="w-3.5 h-3.5" /><span>Editar</span>
+                          </button>
+                          <button type="button" aria-label={`Excluir material ${item.product_name || item.product_code || idx + 1}`} onClick={() => { setEntryItems((prev) => prev.filter((_, i) => i !== idx)); if (editingEntryItemIndex === idx) handleCancelEntryItemEdit(); else if (editingEntryItemIndex !== null && idx < editingEntryItemIndex) setEditingEntryItemIndex(editingEntryItemIndex - 1); }} disabled={saving} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/30 dark:text-red-300 disabled:opacity-50">
+                            <Trash2 className="w-3.5 h-3.5" /><span>Excluir</span>
                           </button>
                         </div>
                       </div>
