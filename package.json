@@ -15,7 +15,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:dedupe-manufacturers": "tsx scripts/dedupe-manufacturers.mts",
     "create:admin": "tsx scripts/create-admin.ts",
-    "test": "node --import tsx --test tests/revision-unit.test.ts tests/password-input.test.ts tests/owner-protection-unit.test.ts",
+    "test": "node --import tsx --test tests/revision-unit.test.ts tests/password-input.test.ts tests/owner-protection-unit.test.ts tests/stock-operations-review.test.tsx",
     "test:legacy": "node --import tsx --test --test-concurrency=1 tests/functional.test.ts tests/specific.test.ts tests/multi-computer.test.ts tests/manufacturer-uniqueness.test.ts tests/natural-key-uniqueness.test.ts tests/fase1.test.ts tests/security-auth.test.ts tests/data-integrity.test.ts tests/fase72-g4.test.ts",
     "test:integration": "node --import tsx --test --test-concurrency=1 tests/revision-integration.test.ts",
     "test:owner": "node --import tsx --test --test-concurrency=1 tests/owner-protection.test.ts",

@@ -135,3 +135,125 @@ export function overlaps(
 ): boolean {
   return start < otherEnd && end > otherStart;
 }
+
+const textValue = (value: unknown): string =>
+  value === undefined || value === null ? "" : String(value).trim();
+
+const firstValue = (...values: unknown[]): unknown =>
+  values.find((value) => textValue(value) !== "") ?? "";
+
+const numberValue = (value: unknown, fallback = 0): number => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+const dateValue = (value: unknown): string => {
+  const text = textValue(value);
+  return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : "";
+};
+
+export interface NormalizedStockEntryItem {
+  product_id: number;
+  product_name: string;
+  product_code: string;
+  batch_number: string;
+  manufacturing_date: string;
+  expiration_date: string;
+  quantity: number;
+  unit_price: number;
+  location_id: number | null;
+}
+
+export function normalizeStockEntryItems(
+  value: unknown,
+  products: readonly { id: number; name: string; code: string }[] = [],
+): NormalizedStockEntryItem[] {
+  let rawItems: unknown = value;
+  if (typeof rawItems === "string") {
+    try {
+      rawItems = JSON.parse(rawItems);
+    } catch {
+      rawItems = [];
+    }
+  }
+  if (!Array.isArray(rawItems) && rawItems && typeof rawItems === "object") {
+    const nested = (rawItems as Record<string, unknown>).items;
+    if (Array.isArray(nested)) rawItems = nested;
+  }
+  if (!Array.isArray(rawItems)) return [];
+
+  return rawItems.map((raw) => {
+    const item = (raw && typeof raw === "object" ? raw : {}) as Record<
+      string,
+      unknown
+    >;
+    const productId = numberValue(firstValue(item.product_id, item.productId), 0);
+    const catalogItem = products.find((product) => Number(product.id) === productId);
+    const location = firstValue(item.location_id, item.locationId);
+
+    return {
+      product_id: productId,
+      product_name: textValue(
+        firstValue(item.product_name, item.productName, catalogItem?.name),
+      ),
+      product_code: textValue(
+        firstValue(item.product_code, item.productCode, catalogItem?.code),
+      ),
+      batch_number: textValue(firstValue(item.batch_number, item.batchNumber)),
+      manufacturing_date: dateValue(
+        firstValue(item.manufacturing_date, item.manufacturingDate),
+      ),
+      expiration_date: dateValue(
+        firstValue(item.expiration_date, item.expirationDate),
+      ),
+      quantity: numberValue(firstValue(item.quantity, item.qty)),
+      unit_price: numberValue(
+        firstValue(
+          item.unit_price,
+          item.unitPrice,
+          item.unit_cost,
+          item.unitCost,
+        ),
+      ),
+      location_id:
+        textValue(location) === ""
+          ? null
+          : numberValue(location, 0),
+    };
+  });
+}
+
+export function entryReceivedTimestamp(value: unknown): number {
+  const text = textValue(value);
+  if (!text) return Number.NEGATIVE_INFINITY;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const parsed = Date.parse(`${text}T00:00:00Z`);
+    return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+  }
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
+
+export function sortStockEntriesByReceivedAt<
+  T extends { id?: number; received_at?: string | null },
+>(entries: readonly T[]): T[] {
+  return [...entries].sort((a, b) => {
+    const aTime = entryReceivedTimestamp(a.received_at);
+    const bTime = entryReceivedTimestamp(b.received_at);
+    if (aTime !== bTime) return bTime - aTime;
+    return Number(b.id ?? 0) - Number(a.id ?? 0);
+  });
+}
+
+export function formatEntryDate(value: unknown): string {
+  const text = textValue(value);
+  if (!text) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const [year, month, day] = text.split("-");
+    return `${day}/${month}/${year}`;
+  }
+  const parsed = new Date(text);
+  if (!Number.isFinite(parsed.getTime())) return "";
+  const [year, month, day] = businessDay(parsed).split("-");
+  return `${day}/${month}/${year}`;
+}

@@ -29,7 +29,12 @@ import {
   Batch,
   InstitutionalLocation as AppLocation,
 } from "../types";
-import { businessDay } from "../../shared/stockRules";
+import {
+  businessDay,
+  formatEntryDate,
+  normalizeStockEntryItems,
+  sortStockEntriesByReceivedAt,
+} from "../../shared/stockRules";
 import { api } from "../services/api";
 
 interface StockOperationsViewProps {
@@ -83,6 +88,19 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
   const [formError, setFormError] = useState("");
   const [formSuccess, setFormSuccess] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const sortedEntries = sortStockEntriesByReceivedAt(stockEntries);
+  const entriesTotal = sortedEntries.length;
+  const totalPages = Math.max(1, Math.ceil(entriesTotal / entriesPageSize));
+  const safePage = Math.min(entriesPage, totalPages);
+  const pageStart = (safePage - 1) * entriesPageSize;
+  const pageItems = sortedEntries.slice(pageStart, pageStart + entriesPageSize);
+  const pageFrom = entriesTotal === 0 ? 0 : pageStart + 1;
+  const pageTo = pageStart + pageItems.length;
+  const activeEditingItemIndex =
+    editingEntryItemIndex !== null && entryItems[editingEntryItemIndex]
+      ? editingEntryItemIndex
+      : null;
 
   const loadData = async () => {
     setLoading(true);
@@ -166,12 +184,13 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
       location_id: entryLocationId || undefined,
     };
 
-    if (editingEntryItemIndex !== null) {
+    if (activeEditingItemIndex !== null) {
       setEntryItems((prev) =>
-        prev.map((it, i) => (i === editingEntryItemIndex ? { ...it, ...newItem } : it)),
+        prev.map((it, i) => (i === activeEditingItemIndex ? { ...it, ...newItem } : it)),
       );
       setEditingEntryItemIndex(null);
       setFormSuccess("Material atualizado na lista. Revise e salve a entrada para aplicar.");
+
     } else {
       setEntryItems((prev) => [...prev, newItem]);
     }
@@ -180,7 +199,11 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
 
   const handleEditEntryItem = (index: number) => {
     const item = entryItems[index];
-    if (!item) return;
+    if (!item) {
+      setEditingEntryItemIndex(null);
+      return;
+    }
+
     setFormError("");
     setEditingEntryItemIndex(index);
     setEntryProductId(item.product_id);
@@ -247,14 +270,8 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
     setSupplierId(entry.supplier_id);
     setInvoiceNumber(entry.invoice_number || "");
     setEntryObs(entry.observations || "");
-    setEntryItems((entry.items || []).map((item) => ({
-      ...item,
-      batch_number: item.batch_number || "",
-      manufacturing_date: item.manufacturing_date || "",
-      expiration_date: item.expiration_date || "",
-      unit_price: Number(item.unit_price ?? item.unit_cost ?? 0),
-      location_id: item.location_id ?? null,
-    })));
+    setEntryItems(normalizeStockEntryItems(entry.items, products));
+
     resetEntryItemForm();
     setFormError("");
     setFormSuccess(`Editando a entrada #${entry.id}. Revise os dados e salve a correção.`);
@@ -281,7 +298,7 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
     setFormError("");
     setFormSuccess("");
 
-    if (editingEntryItemIndex !== null) {
+    if (activeEditingItemIndex !== null) {
       setFormError("Conclua ou cancele a edição do material antes de salvar a entrada.");
       return;
     }
@@ -508,12 +525,13 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
               </div>
             </div>
 
-            <div className={`p-4 rounded-2xl border space-y-4 ${editingEntryItemIndex !== null ? "bg-amber-50/60 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800" : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80"}`}>
+            <div className={`p-4 rounded-2xl border space-y-4 ${activeEditingItemIndex !== null ? "bg-amber-50/60 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800" : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80"}`}>
               <div className="flex items-center justify-between gap-2">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  {editingEntryItemIndex !== null ? `Editando material #${editingEntryItemIndex + 1} da fatura` : "Adicionar Material à Fatura (RN-015 Lotes & RN-014 Validade)"}
+                  {activeEditingItemIndex !== null ? `Editando material #${activeEditingItemIndex + 1} da fatura` : "Adicionar Material à Fatura (RN-015 Lotes & RN-014 Validade)"}
                 </h4>
-                {editingEntryItemIndex !== null && (
+                {activeEditingItemIndex !== null && (
+
                   <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">Edição individual</span>
                 )}
               </div>
@@ -607,12 +625,13 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
                   <input type="number" min="0" step="0.01" value={entryUnitPrice} onChange={(e) => setEntryUnitPrice(Number(e.target.value))} className="w-full mt-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" />
                 </label>
                 <div className="flex gap-2 justify-end">
-                  {editingEntryItemIndex !== null && (
+                  {activeEditingItemIndex !== null && (
                     <button type="button" onClick={handleCancelEntryItemEdit} className="px-4 py-2 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300">Cancelar edição</button>
                   )}
-                  <button type="button" onClick={handleAddEntryItem} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm ${editingEntryItemIndex !== null ? "bg-amber-600 hover:bg-amber-700" : "bg-blue-600 hover:bg-blue-700"}`}>
+                  <button type="button" onClick={handleAddEntryItem} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm ${activeEditingItemIndex !== null ? "bg-amber-600 hover:bg-amber-700" : "bg-blue-600 hover:bg-blue-700"}`}>
                     <Plus className="w-4 h-4" />
-                    <span>{editingEntryItemIndex !== null ? "Atualizar Material" : "Adicionar à Lista de Entrada"}</span>
+                    <span>{activeEditingItemIndex !== null ? "Atualizar Material" : "Adicionar à Lista de Entrada"}</span>
+
                   </button>
                 </div>
               </div>
@@ -634,62 +653,49 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
             <div id="stock-entries-list" className="mt-6 border-t border-slate-200 dark:border-slate-800 pt-5">
               <div className="flex items-center justify-between gap-3 mb-3">
                 <h4 className="text-sm font-bold text-slate-900 dark:text-white">Entradas já registradas</h4>
-                <span className="text-[11px] text-slate-500">{stockEntries.length} registro(s) no total</span>
+              <span className="text-[11px] text-slate-500">{entriesTotal} registro(s) no total</span>
               </div>
-              {stockEntries.length === 0 ? (
+              {entriesTotal === 0 ? (
                 <p className="text-xs text-slate-500">Nenhuma entrada registrada.</p>
               ) : (
-                (() => {
-                  const sortedEntries = [...stockEntries].sort(
-                    (a, b) => new Date(b.received_at).getTime() - new Date(a.received_at).getTime(),
-                  );
-                  const total = sortedEntries.length;
-                  const totalPages = Math.max(1, Math.ceil(total / entriesPageSize));
-                  const safePage = Math.min(entriesPage, totalPages);
-                  const start = (safePage - 1) * entriesPageSize;
-                  const pageItems = sortedEntries.slice(start, start + entriesPageSize);
-                  const from = total === 0 ? 0 : start + 1;
-                  const to = start + pageItems.length;
-                  return (
-                    <>
-                      <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                        {pageItems.map((entry) => (
-                          <div key={entry.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-900 dark:text-white">NF {entry.invoice_number} • Entrada #{entry.id}</p>
-                              <p className="text-[11px] text-slate-500">{entry.supplier_name || suppliers.find((s) => s.id === entry.supplier_id)?.trade_name || "Fornecedor"} • {new Date(entry.received_at).toLocaleDateString("pt-BR")} • {(entry.items || []).length} item(ns)</p>
-                            </div>
-                            <button type="button" onClick={() => handleEditEntry(entry)} disabled={saving} className="shrink-0 rounded-lg px-3 py-2 text-[11px] font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300">Editar Entrada</button>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500">
-                        <span>Mostrando {from}-{to} de {total} entrada(s)</span>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <label className="flex items-center gap-1">
-                            <span>Por página:</span>
-                            <select
-                              value={entriesPageSize >= 999999 ? "all" : String(entriesPageSize)}
-                              onChange={(e) => { const v = e.target.value; setEntriesPageSize(v === "all" ? 999999 : Number(v)); setEntriesPage(1); }}
-                              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-[11px] text-slate-700 dark:text-slate-200"
-                            >
-                              {[10, 20, 50, 100].map((n) => (
-                                <option key={n} value={n}>{n}</option>
-                              ))}
-                              <option value="all">Todos</option>
-                            </select>
-                          </label>
-                          <button type="button" onClick={() => setEntriesPage(1)} disabled={safePage <= 1} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">«</button>
-                          <button type="button" onClick={() => setEntriesPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">Anterior</button>
-                          <span className="px-1">Página {safePage} de {totalPages}</span>
-                          <button type="button" onClick={() => setEntriesPage((p) => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">Próxima</button>
-                          <button type="button" onClick={() => setEntriesPage(totalPages)} disabled={safePage >= totalPages} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">»</button>
+                <>
+                  <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                    {pageItems.map((entry) => (
+                      <div key={entry.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white">NF {entry.invoice_number} • Entrada #{entry.id}</p>
+                          <p className="text-[11px] text-slate-500">{entry.supplier_name || suppliers.find((s) => s.id === entry.supplier_id)?.trade_name || "Fornecedor"} • {formatEntryDate(entry.received_at)} • {normalizeStockEntryItems(entry.items).length} item(ns)</p>
                         </div>
+                        <button type="button" onClick={() => handleEditEntry(entry)} disabled={saving} className="shrink-0 rounded-lg px-3 py-2 text-[11px] font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300">Editar Entrada</button>
                       </div>
-                    </>
-                  );
-                })()
+                    ))}
+                  </div>
+                  <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <span>Mostrando {pageFrom}-{pageTo} de {entriesTotal} entrada(s)</span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <label className="flex items-center gap-1">
+                        <span>Por página:</span>
+                        <select
+                          value={entriesPageSize >= 999999 ? "all" : String(entriesPageSize)}
+                          onChange={(e) => { const v = e.target.value; setEntriesPageSize(v === "all" ? 999999 : Number(v)); setEntriesPage(1); }}
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-[11px] text-slate-700 dark:text-slate-200"
+                        >
+                          {[10, 20, 50, 100].map((n) => (
+                            <option key={n} value={n}>{n}</option>
+                          ))}
+                          <option value="all">Todos</option>
+                        </select>
+                      </label>
+                      <button type="button" onClick={() => setEntriesPage(1)} disabled={safePage <= 1} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">«</button>
+                      <button type="button" onClick={() => setEntriesPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">Anterior</button>
+                      <span className="px-1">Página {safePage} de {totalPages}</span>
+                      <button type="button" onClick={() => setEntriesPage((p) => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">Próxima</button>
+                      <button type="button" onClick={() => setEntriesPage(totalPages)} disabled={safePage >= totalPages} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">»</button>
+                    </div>
+                  </div>
+                </>
               )}
+
             </div>
           </div>
 
@@ -711,7 +717,8 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
                 <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                   {entryItems.map((item, idx) => {
                     const product = products.find((p) => p.id === item.product_id);
-                    const isEditing = editingEntryItemIndex === idx;
+                    const isEditing = activeEditingItemIndex === idx;
+
                     return (
                       <div
                         key={`${item.product_id}-${item.batch_number || "sem-lote"}-${idx}`}
@@ -727,16 +734,19 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">[{item.product_code}] {item.product_name}</p>
+                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">[{item.product_code || product?.code || "SEM CÓDIGO"}] {item.product_name || product?.name || "Material sem identificação"}</p>
+
                           <p className="text-[11px] text-slate-500">Lote: {item.batch_number || "automático"} &bull; Validade: {item.expiration_date || "?"} &bull; Qtd: {item.quantity}</p>
                           {isEditing && <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300 mt-0.5">Editando este material</p>}
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="text-xs font-bold text-blue-600 dark:text-blue-400">+{item.quantity} un</span>
-                          <button type="button" aria-label={`Editar material ${item.product_name || item.product_code || idx + 1}`} onClick={() => handleEditEntryItem(idx)} disabled={saving} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 disabled:opacity-50">
+                          <button type="button" aria-label={`Editar material ${item.product_name || product?.name || item.product_code || product?.code || idx + 1}`} onClick={() => handleEditEntryItem(idx)} disabled={saving} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 disabled:opacity-50">
+
                             <Pencil className="w-3.5 h-3.5" /><span>Editar</span>
                           </button>
-                          <button type="button" aria-label={`Excluir material ${item.product_name || item.product_code || idx + 1}`} onClick={() => { setEntryItems((prev) => prev.filter((_, i) => i !== idx)); if (editingEntryItemIndex === idx) handleCancelEntryItemEdit(); else if (editingEntryItemIndex !== null && idx < editingEntryItemIndex) setEditingEntryItemIndex(editingEntryItemIndex - 1); }} disabled={saving} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/30 dark:text-red-300 disabled:opacity-50">
+                          <button type="button" aria-label={`Excluir material ${item.product_name || product?.name || item.product_code || product?.code || idx + 1}`} onClick={() => { setEntryItems((prev) => prev.filter((_, i) => i !== idx)); if (activeEditingItemIndex === idx) handleCancelEntryItemEdit(); else if (activeEditingItemIndex !== null && idx < activeEditingItemIndex) setEditingEntryItemIndex(activeEditingItemIndex - 1); }} disabled={saving} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/30 dark:text-red-300 disabled:opacity-50">
+
                             <Trash2 className="w-3.5 h-3.5" /><span>Excluir</span>
                           </button>
                         </div>

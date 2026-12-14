@@ -9,6 +9,9 @@ import {
   businessDay,
   assertDate,
   overlaps,
+  formatEntryDate,
+  normalizeStockEntryItems,
+  sortStockEntriesByReceivedAt,
 } from "../shared/stockRules";
 const batches = [
   {
@@ -95,6 +98,58 @@ test("horários encostados não são conflitos", () => {
   assert.equal(overlaps("10:00", "11:00", "11:00", "12:00"), false);
   assert.equal(overlaps("10:00", "11:01", "11:00", "12:00"), true);
 });
+
+test("data de entrada é exibida no fuso de São Paulo", () => {
+  assert.equal(formatEntryDate("2026-11-19T01:00:00Z"), "18/11/2026");
+  assert.equal(formatEntryDate("2026-11-19"), "19/11/2026");
+  assert.equal(formatEntryDate(""), "");
+});
+
+test("entradas são ordenadas da mais recente para a mais antiga", () => {
+  const ordered = sortStockEntriesByReceivedAt([
+    { id: 1, received_at: "2026-01-01T12:00:00Z" },
+    { id: 2, received_at: "2026-03-01T12:00:00Z" },
+    { id: 3, received_at: "2026-02-01" },
+  ]);
+  assert.deepEqual(
+    ordered.map((entry) => entry.id),
+    [2, 3, 1],
+  );
+});
+
+test("itens antigos de entrada são normalizados com dados do catálogo", () => {
+  const products = [{ id: 7, name: "Seringa", code: "SER-7" }];
+  assert.deepEqual(
+    normalizeStockEntryItems(
+      JSON.stringify([
+        {
+          productId: 7,
+          qty: "3",
+          batchNumber: "L-7",
+          manufacturingDate: "2026-01-01T00:00:00Z",
+          expirationDate: "2027-01-01",
+          unitCost: 2.5,
+          locationId: 4,
+        },
+      ]),
+      products,
+    ),
+    [
+      {
+        product_id: 7,
+        product_name: "Seringa",
+        product_code: "SER-7",
+        batch_number: "L-7",
+        manufacturing_date: "2026-01-01",
+        expiration_date: "2027-01-01",
+        quantity: 3,
+        unit_price: 2.5,
+        location_id: 4,
+      },
+    ],
+  );
+});
+
 
 test("filtro de período respeita o dia brasileiro em horários próximos da meia-noite", () =>
   assert.equal(
