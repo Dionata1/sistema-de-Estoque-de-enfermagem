@@ -54,6 +54,8 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [entryItems, setEntryItems] = useState<StockEntryItem[]>([]);
   const [stockEntries, setStockEntries] = useState<StockEntry[]>([]);
+  const [entriesPage, setEntriesPage] = useState(1);
+  const [entriesPageSize, setEntriesPageSize] = useState(20);
   const [editingEntryId, setEditingEntryId] = useState<number | null>(null);
   const [editingEntryItemIndex, setEditingEntryItemIndex] = useState<number | null>(null);
   const [entryProductId, setEntryProductId] = useState<number>(1);
@@ -97,6 +99,7 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
       setSuppliers(sups);
       setAppLocations(locs);
       setStockEntries(entries);
+      setEntriesPage(1);
 
       if (prods.length > 0) {
         setEntryProductId(prods[0].id);
@@ -631,25 +634,61 @@ export const StockOperationsView: React.FC<StockOperationsViewProps> = ({
             <div id="stock-entries-list" className="mt-6 border-t border-slate-200 dark:border-slate-800 pt-5">
               <div className="flex items-center justify-between gap-3 mb-3">
                 <h4 className="text-sm font-bold text-slate-900 dark:text-white">Entradas já registradas</h4>
-                <span className="text-[11px] text-slate-500">{stockEntries.length} registro(s)</span>
+                <span className="text-[11px] text-slate-500">{stockEntries.length} registro(s) no total</span>
               </div>
               {stockEntries.length === 0 ? (
                 <p className="text-xs text-slate-500">Nenhuma entrada registrada.</p>
               ) : (
-                <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                  {[...stockEntries]
-                    .sort((a, b) => new Date(b.received_at).getTime() - new Date(a.received_at).getTime())
-                    .slice(0, 20)
-                    .map((entry) => (
-                    <div key={entry.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900 dark:text-white">NF {entry.invoice_number} • Entrada #{entry.id}</p>
-                        <p className="text-[11px] text-slate-500">{entry.supplier_name || suppliers.find((s) => s.id === entry.supplier_id)?.trade_name || "Fornecedor"} • {new Date(entry.received_at).toLocaleDateString("pt-BR")} • {(entry.items || []).length} item(ns)</p>
+                (() => {
+                  const sortedEntries = [...stockEntries].sort(
+                    (a, b) => new Date(b.received_at).getTime() - new Date(a.received_at).getTime(),
+                  );
+                  const total = sortedEntries.length;
+                  const totalPages = Math.max(1, Math.ceil(total / entriesPageSize));
+                  const safePage = Math.min(entriesPage, totalPages);
+                  const start = (safePage - 1) * entriesPageSize;
+                  const pageItems = sortedEntries.slice(start, start + entriesPageSize);
+                  const from = total === 0 ? 0 : start + 1;
+                  const to = start + pageItems.length;
+                  return (
+                    <>
+                      <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                        {pageItems.map((entry) => (
+                          <div key={entry.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 dark:text-white">NF {entry.invoice_number} • Entrada #{entry.id}</p>
+                              <p className="text-[11px] text-slate-500">{entry.supplier_name || suppliers.find((s) => s.id === entry.supplier_id)?.trade_name || "Fornecedor"} • {new Date(entry.received_at).toLocaleDateString("pt-BR")} • {(entry.items || []).length} item(ns)</p>
+                            </div>
+                            <button type="button" onClick={() => handleEditEntry(entry)} disabled={saving} className="shrink-0 rounded-lg px-3 py-2 text-[11px] font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300">Editar Entrada</button>
+                          </div>
+                        ))}
                       </div>
-                      <button type="button" onClick={() => handleEditEntry(entry)} disabled={saving} className="shrink-0 rounded-lg px-3 py-2 text-[11px] font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300">Editar Entrada</button>
-                    </div>
-                  ))}
-                </div>
+                      <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <span>Mostrando {from}-{to} de {total} entrada(s)</span>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <label className="flex items-center gap-1">
+                            <span>Por página:</span>
+                            <select
+                              value={entriesPageSize >= 999999 ? "all" : String(entriesPageSize)}
+                              onChange={(e) => { const v = e.target.value; setEntriesPageSize(v === "all" ? 999999 : Number(v)); setEntriesPage(1); }}
+                              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-[11px] text-slate-700 dark:text-slate-200"
+                            >
+                              {[10, 20, 50, 100].map((n) => (
+                                <option key={n} value={n}>{n}</option>
+                              ))}
+                              <option value="all">Todos</option>
+                            </select>
+                          </label>
+                          <button type="button" onClick={() => setEntriesPage(1)} disabled={safePage <= 1} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">«</button>
+                          <button type="button" onClick={() => setEntriesPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">Anterior</button>
+                          <span className="px-1">Página {safePage} de {totalPages}</span>
+                          <button type="button" onClick={() => setEntriesPage((p) => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">Próxima</button>
+                          <button type="button" onClick={() => setEntriesPage(totalPages)} disabled={safePage >= totalPages} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">»</button>
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()
               )}
             </div>
           </div>
