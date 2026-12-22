@@ -408,6 +408,16 @@ class ApiService {
     });
   }
 
+  async updateCategory(
+    id: number,
+    cat: Partial<Category>,
+  ): Promise<ApiResponse<Category>> {
+    return this.request(`${this.baseUrl}/categories/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(cat),
+    });
+  }
+
   async getManufacturers(): Promise<Manufacturer[]> {
     const res = await this.request<Manufacturer[]>(
       `${this.baseUrl}/manufacturers`,
@@ -452,6 +462,16 @@ class ApiService {
     });
   }
 
+  async updateSupplier(
+    id: number,
+    s: Partial<Supplier>,
+  ): Promise<ApiResponse<Supplier>> {
+    return this.request(`${this.baseUrl}/suppliers/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(s),
+    });
+  }
+
   async getUnits(): Promise<Unit[]> {
     const res = await this.request<Unit[]>(`${this.baseUrl}/units`);
     return res.data || [];
@@ -460,6 +480,16 @@ class ApiService {
   async createUnit(unit: Partial<Unit>): Promise<ApiResponse<Unit>> {
     return this.request(`${this.baseUrl}/units`, {
       method: "POST",
+      body: JSON.stringify(unit),
+    });
+  }
+
+  async updateUnit(
+    id: number,
+    unit: Partial<Unit>,
+  ): Promise<ApiResponse<Unit>> {
+    return this.request(`${this.baseUrl}/units/${id}`, {
+      method: "PUT",
       body: JSON.stringify(unit),
     });
   }
@@ -867,13 +897,9 @@ class ApiService {
     });
   }
 
-  async updateLoan(
-    id: number,
-    data: Partial<Loan>,
-  ): Promise<ApiResponse<Loan>> {
+  async updateLoan(id: number, data: Partial<Loan>): Promise<ApiResponse<Loan>> {
     return this.request(`${this.baseUrl}/loans/${id}`, {
-      method: "PUT",
-      body: JSON.stringify(data),
+      method: "PATCH", body: JSON.stringify(data),
     });
   }
 
@@ -995,6 +1021,16 @@ class ApiService {
     });
   }
 
+  async updateLocation(
+    id: number,
+    location: Partial<Location>,
+  ): Promise<ApiResponse<Location>> {
+    return this.request(`${this.baseUrl}/locations/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(location),
+    });
+  }
+
   async upload(file: File, userId: number): Promise<ApiResponse<Attachment>> {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -1026,21 +1062,21 @@ class ApiService {
     return res.data || [];
   }
 
-  /**
-   * Cadastra uma turma (chave composta: nome + ano + turno).
-   *
-   * Não existe método de PUT/DELETE aqui de propósito: a Fase 1 implementa
-   * somente o cadastro e a listagem, e `lessons.class_id` depende destas linhas.
-   */
+  /** Cadastra e atualiza turmas mantendo os IDs referenciados por alunos e aulas. */
   async createClassGroup(data: {
-    name: string;
-    year: number;
-    shift: string;
-    course?: string;
-    status?: string;
+    name: string; year: number; shift: string; course?: string; status?: string;
   }): Promise<ApiResponse<ClassGroup>> {
     return this.request(`${this.baseUrl}/class-groups`, {
-      method: "POST",
+      method: "POST", body: JSON.stringify(data),
+    });
+  }
+
+  async updateClassGroup(
+    id: number,
+    data: Partial<ClassGroup>,
+  ): Promise<ApiResponse<ClassGroup>> {
+    return this.request(`${this.baseUrl}/class-groups/${id}`, {
+      method: "PUT",
       body: JSON.stringify(data),
     });
   }

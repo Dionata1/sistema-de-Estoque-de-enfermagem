@@ -111,6 +111,13 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
     "Matutino" | "Vespertino" | "Noturno" | "Integral"
   >("Matutino");
 
+  // Modo de edição (cadastros complementares)
+  const [editingCategoryId, setEditingCategoryId] = useState<number | null>(null);
+  const [editingSupplierId, setEditingSupplierId] = useState<number | null>(null);
+  const [editingLocationId, setEditingLocationId] = useState<number | null>(null);
+  const [editingUnitId, setEditingUnitId] = useState<number | null>(null);
+  const [editingClassGroupId, setEditingClassGroupId] = useState<number | null>(null);
+
   const [settingsInstitution, setSettingsInstitution] = useState("");
   const [settingsAlertDays, setSettingsAlertDays] = useState("30");
   const [settingsRetentionDays, setSettingsRetentionDays] = useState("30");
@@ -183,6 +190,34 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
       setSaving(false);
     }
   };
+
+  const runInlineEdit = async (action: () => Promise<any>) => {
+    await guardSubmit(async () => {
+      const result = await action();
+      if (!result?.success) return result;
+      setFormSuccess("Alterações salvas com sucesso.");
+      return result;
+    });
+  };
+  const askEdit = (label: string, current: unknown) =>
+    window.prompt(label, current == null ? "" : String(current));
+  const editManufacturer = (m: Manufacturer) => {
+    const name = askEdit("Nome do fabricante:", m.name); if (name === null) return;
+    const country = askEdit("País de origem:", m.country || "Brasil"); if (country === null) return;
+    void runInlineEdit(() => api.updateManufacturer(m.id, { name: name.trim(), country }));
+  };
+
+  const resetCategoryForm = () => { setEditingCategoryId(null); setCatName(""); setCatDesc(""); setCatColor("#3b82f6"); };
+  const resetSupplierForm = () => { setEditingSupplierId(null); setSupTradeName(""); setSupCorporateName(""); setSupCnpj(""); setSupPhone(""); setSupEmail(""); };
+  const resetLocationForm = () => { setEditingLocationId(null); setLocName(""); setLocBuilding(""); setLocRoom(""); };
+  const resetUnitForm = () => { setEditingUnitId(null); setUnitName(""); setUnitAbbreviation(""); };
+  const resetClassGroupForm = () => { setEditingClassGroupId(null); setClassName(""); setClassCourse("Enfermagem"); setClassYear(String(new Date().getFullYear())); setClassShift("Matutino"); };
+
+  const editCategory = (c: Category) => { setFormError(""); setFormSuccess(""); setEditingCategoryId(c.id); setCatName(c.name || ""); setCatDesc(c.description || ""); setCatColor(c.color || "#3b82f6"); };
+  const editSupplier = (s: Supplier) => { setFormError(""); setFormSuccess(""); setEditingSupplierId(s.id); setSupTradeName(s.trade_name || ""); setSupCorporateName(s.corporate_name || ""); setSupCnpj(formatCnpj(s.cnpj || "")); setSupPhone(s.phone || ""); setSupEmail(s.email || ""); };
+  const editLocation = (l: AppLocation) => { setFormError(""); setFormSuccess(""); setEditingLocationId(l.id); setLocName(l.name || ""); setLocBuilding(l.building || ""); setLocRoom(l.room || ""); };
+  const editUnit = (u: Unit) => { setFormError(""); setFormSuccess(""); setEditingUnitId(u.id); setUnitName(u.name || ""); setUnitAbbreviation(u.abbreviation || ""); };
+  const editClassGroup = (c: ClassGroup) => { setFormError(""); setFormSuccess(""); setEditingClassGroupId(c.id); setClassName(c.name || ""); setClassCourse(c.course || "Enfermagem"); setClassYear(String(c.year ?? new Date().getFullYear())); setClassShift((c.shift as any) || "Matutino"); };
 
   const canEdit = ["ADMIN", "ESTOQUE", "PROFESSOR", "COORDENACAO"].includes(
     currentUser.role,
@@ -321,22 +356,18 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
     reader.readAsText(file);
   };
 
-  // CADASTRO DE CATEGORIA (TEL-005 / RF-002)
-  // Chave natural: o nome sem caixa/espaços (índice UNIQUE no banco). O 409
-  // "Categoria já cadastrada" é a resposta esperada quando o nome repete.
+  // CADASTRO / EDIÇÃO DE CATEGORIA (TEL-005 / RF-002)
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!catName.trim()) return;
     await guardSubmit(async () => {
-      const res = await api.createCategory({
-        name: catName.trim(),
-        description: catDesc.trim(),
-        color: catColor,
-      });
+      const payload = { name: catName.trim(), description: catDesc.trim(), color: catColor };
+      const res = editingCategoryId
+        ? await api.updateCategory(editingCategoryId, payload)
+        : await api.createCategory(payload);
       if (!res.success) return res;
-      setCatName("");
-      setCatDesc("");
-      setFormSuccess("✅ Categoria cadastrada com sucesso!");
+      resetCategoryForm();
+      setFormSuccess(editingCategoryId ? "Categoria atualizada com sucesso." : "Categoria cadastrada com sucesso!");
       return res;
     });
   };
@@ -357,18 +388,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
     });
   };
 
-  // CADASTRO DE FORNECEDOR COM VALIDAÇÃO CNPJ (TEL-007 / RF-004 / RN-010)
-  // Duas chaves naturais: razão social e CNPJ (só dígitos).
-  //
-  // A checagem do navegador usa EXATAMENTE a mesma função do backend
-  // (`cnpjValidationMessage`, compartilhada em `shared/cnpj.ts`): 14 dígitos e os
-  // dois dígitos verificadores corretos. A checagem anterior aceitava qualquer
-  // número com 14 dígitos, deixava o servidor recusar com 400 e ainda assim
-  // mostrava "CNPJ validado com sucesso" ao usuário. O backend continua sendo a
-  // autoridade — aqui só evitamos a ida e volta e damos a mensagem na hora.
-  // `null` enquanto o campo está vazio: aí a dica some e o `required` do navegador
-  // cuida. Na checagem do envio usa-se a mensagem completa, que cobre também o
-  // campo em branco.
+  // CADASTRO / EDIÇÃO DE FORNECEDOR COM VALIDAÇÃO CNPJ (TEL-007 / RF-004 / RN-010)
   const supCnpjProblem = supCnpj.trim() ? cnpjValidationMessage(supCnpj) : null;
 
   /** Aplica a máscara 00.000.000/0000-00 enquanto o usuário digita. */
@@ -386,22 +406,19 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
     }
 
     await guardSubmit(async () => {
-      const res = await api.createSupplier({
+      const payload = {
         corporate_name: supCorporateName.trim() || supTradeName.trim(),
         trade_name: supTradeName.trim(),
         cnpj: supCnpj.trim(),
         phone: supPhone,
         email: supEmail,
-      });
+      };
+      const res = editingSupplierId
+        ? await api.updateSupplier(editingSupplierId, payload)
+        : await api.createSupplier(payload);
       if (!res.success) return res;
-      setSupTradeName("");
-      setSupCorporateName("");
-      setSupCnpj("");
-      setSupPhone("");
-      setSupEmail("");
-      setFormSuccess(
-        "✅ Fornecedor cadastrado e CNPJ validado com sucesso (RN-010)!",
-      );
+      resetSupplierForm();
+      setFormSuccess(editingSupplierId ? "Fornecedor atualizado com sucesso." : "Fornecedor cadastrado e CNPJ validado com sucesso (RN-010)!");
       return res;
     });
   };
@@ -447,48 +464,39 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
     });
   };
 
-  // CADASTRO DE LOCALIZAÇÃO / SETOR (RN-LOCATION)
-  // Chave natural composta: nome + bloco + sala (COALESCE no banco).
+  // CADASTRO / EDIÇÃO DE LOCALIZAÇÃO (SETOR)
   const handleSaveLocation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!locName.trim()) return;
     await guardSubmit(async () => {
-      const res = await api.createLocation({
-        name: locName.trim(),
-        building: locBuilding.trim(),
-        room: locRoom.trim(),
-        active: true,
-      });
+      const payload = { name: locName.trim(), building: locBuilding.trim(), room: locRoom.trim(), active: true };
+      const res = editingLocationId
+        ? await api.updateLocation(editingLocationId, payload)
+        : await api.createLocation(payload);
       if (!res.success) return res;
-      setLocName("");
-      setLocBuilding("");
-      setLocRoom("");
-      setFormSuccess("✅ Localização/Setor cadastrado com sucesso!");
+      resetLocationForm();
+      setFormSuccess(editingLocationId ? "Localização atualizada com sucesso." : "Localização/Setor cadastrado com sucesso!");
       return res;
     });
   };
 
-  // CADASTRO DE UNIDADE DE MEDIDA (RN-UNIT)
-  // Duas chaves naturais: nome e sigla.
+  // CADASTRO / EDIÇÃO DE UNIDADE DE MEDIDA (RN-UNIT)
   const handleSaveUnit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!unitName.trim() || !unitAbbreviation.trim()) return;
     await guardSubmit(async () => {
-      const res = await api.createUnit({
-        name: unitName.trim(),
-        abbreviation: unitAbbreviation.trim(),
-      });
+      const payload = { name: unitName.trim(), abbreviation: unitAbbreviation.trim() };
+      const res = editingUnitId
+        ? await api.updateUnit(editingUnitId, payload)
+        : await api.createUnit(payload);
       if (!res.success) return res;
-      setUnitName("");
-      setUnitAbbreviation("");
-      setFormSuccess("✅ Unidade de medida cadastrada com sucesso!");
+      resetUnitForm();
+      setFormSuccess(editingUnitId ? "Unidade de medida atualizada com sucesso." : "Unidade de medida cadastrada com sucesso!");
       return res;
     });
   };
 
-  // CADASTRO DE TURMA (TEL-014 / aula prática)
-  // Chave natural composta: nome + ano + turno. `lessons.class_id` é NOT NULL e
-  // referencia esta tabela, então é daqui que saem as turmas do select de Aulas.
+  // CADASTRO / EDIÇÃO DE TURMA (TEL-014 / aula prática)
   const handleSaveClassGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!className.trim()) return;
@@ -500,18 +508,13 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
     }
 
     await guardSubmit(async () => {
-      const res = await api.createClassGroup({
-        name: className.trim(),
-        course: classCourse.trim(),
-        year,
-        shift: classShift,
-        status: "Ativo",
-      });
+      const payload = { name: className.trim(), course: classCourse.trim(), year, shift: classShift, status: "Ativo" as const };
+      const res = editingClassGroupId
+        ? await api.updateClassGroup(editingClassGroupId, payload)
+        : await api.createClassGroup(payload);
       if (!res.success) return res;
-      setClassName("");
-      setFormSuccess(
-        "✅ Turma cadastrada com sucesso! Ela já está disponível no agendamento de aulas.",
-      );
+      resetClassGroupForm();
+      setFormSuccess(editingClassGroupId ? "Turma atualizada com sucesso." : "Turma cadastrada com sucesso! Ela já está disponível no agendamento de aulas.");
       return res;
     });
   };
@@ -710,7 +713,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <h3 className="text-base font-bold text-slate-900 dark:text-white mb-4">
-              Nova Localização / Setor
+              {editingLocationId ? "Editar Localização / Setor" : "Nova Localização / Setor"}
             </h3>
             <form onSubmit={handleSaveLocation} className="space-y-4">
               <div>
@@ -752,13 +755,25 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
                   />
                 </div>
               </div>
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Cadastrar Localização
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {editingLocationId ? "Salvar alterações" : "Cadastrar Localização"}
+                </button>
+                {editingLocationId && (
+                  <button
+                    type="button"
+                    onClick={resetLocationForm}
+                    disabled={saving}
+                    className="px-4 py-2.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    Cancelar edição
+                  </button>
+                )}
+              </div>
             </form>
           </div>
 
@@ -785,6 +800,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
                       </p>
                     </div>
                   </div>
+                  <button type="button" onClick={() => editLocation(l)} disabled={saving} className="text-xs font-bold text-blue-600 hover:text-blue-700">Editar</button>
                 </div>
               ))}
             </div>
@@ -797,7 +813,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <h3 className="text-base font-bold text-slate-900 dark:text-white mb-4">
-              Nova Unidade de Medida
+              {editingUnitId ? "Editar Unidade de Medida" : "Nova Unidade de Medida"}
             </h3>
             <form onSubmit={handleSaveUnit} className="space-y-4">
               <div>
@@ -826,13 +842,16 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
                   className="w-full px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold uppercase"
                 />
               </div>
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Cadastrar Unidade
-              </button>
+              <div className="flex gap-2">
+                <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md disabled:opacity-50 disabled:cursor-not-allowed">
+                  {editingUnitId ? "Salvar alterações" : "Cadastrar Unidade"}
+                </button>
+                {editingUnitId && (
+                  <button type="button" onClick={resetUnitForm} disabled={saving} className="px-4 py-2.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50">
+                    Cancelar edição
+                  </button>
+                )}
+              </div>
             </form>
           </div>
 
@@ -850,6 +869,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
                     {u.abbreviation}
                   </p>
                   <p className="text-[10px] text-slate-500">{u.name}</p>
+                  <button type="button" onClick={() => editUnit(u)} disabled={saving} className="mt-2 text-[10px] font-bold text-blue-600">Editar</button>
                 </div>
               ))}
             </div>
@@ -862,7 +882,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">
-              Nova Turma
+              {editingClassGroupId ? "Editar Turma" : "Nova Turma"}
             </h3>
             <p className="text-[11px] text-slate-400 mb-4">
               A aula prática exige uma turma cadastrada. A lista abaixo é a
@@ -929,13 +949,16 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
                   className="w-full px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                 />
               </div>
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Cadastrar Turma
-              </button>
+              <div className="flex gap-2 mt-2">
+                <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md disabled:opacity-50 disabled:cursor-not-allowed">
+                  {editingClassGroupId ? "Salvar alterações" : "Cadastrar Turma"}
+                </button>
+                {editingClassGroupId && (
+                  <button type="button" onClick={resetClassGroupForm} disabled={saving} className="px-4 py-2.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50">
+                    Cancelar edição
+                  </button>
+                )}
+              </div>
             </form>
           </div>
 
@@ -970,6 +993,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
                         </p>
                       </div>
                     </div>
+                    <button type="button" onClick={() => editClassGroup(c)} disabled={saving} className="mt-3 text-xs font-bold text-blue-600">Editar turma</button>
                   </div>
                 ))}
               </div>
@@ -983,7 +1007,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <h3 className="text-base font-bold text-slate-900 dark:text-white mb-4">
-              Nova Categoria
+              {editingCategoryId ? "Editar Categoria" : "Nova Categoria"}
             </h3>
             <form onSubmit={handleSaveCategory} className="space-y-4">
               <div>
@@ -1022,13 +1046,16 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
                   className="w-16 h-8 rounded-lg cursor-pointer"
                 />
               </div>
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Cadastrar Categoria (RF-002)
-              </button>
+              <div className="flex gap-2">
+                <button type="submit" disabled={saving} className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 disabled:cursor-not-allowed">
+                  {editingCategoryId ? "Salvar alterações" : "Cadastrar Categoria (RF-002)"}
+                </button>
+                {editingCategoryId && (
+                  <button type="button" onClick={resetCategoryForm} disabled={saving} className="px-4 py-2.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50">
+                    Cancelar edição
+                  </button>
+                )}
+              </div>
             </form>
           </div>
 
@@ -1056,6 +1083,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
                       </p>
                     </div>
                   </div>
+                  <button type="button" onClick={() => editCategory(c)} disabled={saving} className="text-xs font-bold text-blue-600">Editar</button>
                 </div>
               ))}
             </div>
@@ -1129,6 +1157,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
                       </p>
                     </div>
                   </div>
+                  <button type="button" onClick={() => editManufacturer(m)} disabled={saving} className="text-xs font-bold text-blue-600">Editar</button>
                 </div>
               ))}
             </div>
@@ -1141,7 +1170,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xs">
             <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">
-              Novo Fornecedor
+              {editingSupplierId ? "Editar Fornecedor" : "Novo Fornecedor"}
             </h3>
             <p className="text-[11px] text-slate-400 mb-4">
               O CNPJ será validado conforme a regra RN-010.
@@ -1226,13 +1255,25 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
                   />
                 </div>
               </div>
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Cadastrar e Validar CNPJ (RN-010)
-              </button>
+              <div className="flex gap-2 mt-2">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {editingSupplierId ? "Salvar alterações" : "Cadastrar e Validar CNPJ (RN-010)"}
+                </button>
+                {editingSupplierId && (
+                  <button
+                    type="button"
+                    onClick={resetSupplierForm}
+                    disabled={saving}
+                    className="px-4 py-2.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    Cancelar edição
+                  </button>
+                )}
+              </div>
             </form>
           </div>
 
@@ -1277,6 +1318,7 @@ export const AdminAndMasterDataView: React.FC<AdminAndMasterDataViewProps> = ({
                     >
                       {cnpjOk ? "CNPJ VÁLIDO" : "CNPJ INVÁLIDO"}
                     </span>
+                    <button type="button" onClick={() => editSupplier(s)} disabled={saving} className="ml-3 text-xs font-bold text-blue-600">Editar</button>
                   </div>
                 );
               })}
