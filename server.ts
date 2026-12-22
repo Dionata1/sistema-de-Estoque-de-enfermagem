@@ -10,7 +10,7 @@ import {
   businessDay,
   normalizeBatch,
 } from "./shared/stockRules";
-import { saveLesson, createLoan, returnLoan } from "./db/workflows";
+import { saveLesson, createLoan, updateLoan, returnLoan } from "./db/workflows";
 import { registerEnhancementRoutes } from "./api/enhancements";
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
@@ -2467,6 +2467,9 @@ app.put(
         .status(404)
         .json({ success: false, message: "Categoria não encontrada." });
 
+    if (name !== undefined && !String(name).trim()) {
+      return res.status(400).json({ success: false, message: "Nome da categoria é obrigatório.", code: "VALIDATION_ERROR" });
+    }
     const next: Category = {
       ...db.categories[idx],
       name: name !== undefined ? String(name).trim() : db.categories[idx].name,
@@ -4644,6 +4647,31 @@ app.post(
   },
 );
 
+app.put("/api/v1/locations/:id", authorize(["ADMIN", "ESTOQUE"]), async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const idx = db.locations.findIndex((l) => l.id === id);
+  if (idx < 0) return res.status(404).json({ success: false, message: "Localização não encontrada.", code: "NOT_FOUND" });
+  const current = db.locations[idx];
+  const b = req.body || {};
+  const next = {
+    ...current,
+    name: b.name !== undefined ? String(b.name).trim() : current.name,
+    building: b.building !== undefined ? (String(b.building).trim() || null) : current.building,
+    room: b.room !== undefined ? (String(b.room).trim() || null) : current.room,
+    responsible_id: b.responsible_id !== undefined ? (b.responsible_id ? Number(b.responsible_id) : null) : current.responsible_id,
+    active: b.active !== undefined ? Boolean(b.active) : current.active,
+  };
+  if (!next.name) return res.status(400).json({ success: false, message: "O nome da localização é obrigatório.", code: "VALIDATION_ERROR" });
+  if (rejectInvalidReferences(res, [["Responsável", next.responsible_id, db.users]])) return undefined;
+  if (await rejectDuplicateOnUpdate(res, "locations", id, next as any, ["location"])) return undefined;
+  const updated = await updateUniqueRow("locations", id, next as any, keyFor("location", next as any));
+  if (updated.status === "duplicate") return duplicateResponse(res, DUPLICATE.location.message, DUPLICATE.location.code, updated.existing);
+  if (updated.status === "error") return res.status(500).json({ success: false, message: "Erro ao atualizar localização.", code: "UPDATE_FAILED" });
+  db.locations[idx] = updated.row as unknown as Location;
+  markPersisted("locations", updated.row);
+  res.json({ success: true, data: db.locations[idx] });
+});
+
 // 19. ESTUDANTES E TURMAS
 app.get("/api/v1/students", async (_req: Request, res: Response) => {
   res.json({ success: true, data: db.students });
@@ -4761,6 +4789,33 @@ app.post(
   },
 );
 
+app.put("/api/v1/class-groups/:id", authorize(["ADMIN", "ESTOQUE", "COORDENACAO", "PROFESSOR"]), async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const idx = db.class_groups.findIndex((c) => c.id === id);
+  if (idx < 0) return res.status(404).json({ success: false, message: "Turma não encontrada.", code: "NOT_FOUND" });
+  const current = db.class_groups[idx];
+  const b = req.body || {};
+  const year = b.year !== undefined ? Number(b.year) : Number(current.year);
+  if (!Number.isInteger(year) || year < 1900 || year > 2200) return res.status(400).json({ success: false, message: "Informe um ano válido entre 1900 e 2200.", code: "VALIDATION_ERROR" });
+  const next = {
+    ...current,
+    name: b.name !== undefined ? String(b.name).trim() : current.name,
+    course: b.course !== undefined ? String(b.course).trim() : current.course,
+    year,
+    shift: b.shift !== undefined ? String(b.shift).trim() : current.shift,
+    status: b.status !== undefined ? String(b.status) : current.status,
+  };
+  if (!["Ativo", "Inativo"].includes(next.status)) return res.status(400).json({ success: false, message: "Situação da turma inválida.", code: "VALIDATION_ERROR" });
+  if (!next.name || !next.shift) return res.status(400).json({ success: false, message: "Nome e turno são obrigatórios.", code: "VALIDATION_ERROR" });
+  if (await rejectDuplicateOnUpdate(res, "class_groups", id, next as any, ["classGroup"])) return undefined;
+  const updated = await updateUniqueRow("class_groups", id, next as any, keyFor("classGroup", next as any));
+  if (updated.status === "duplicate") return duplicateResponse(res, DUPLICATE.classGroup.message, DUPLICATE.classGroup.code, updated.existing);
+  if (updated.status === "error") return res.status(500).json({ success: false, message: "Erro ao atualizar turma.", code: "UPDATE_FAILED" });
+  db.class_groups[idx] = updated.row as unknown as ClassGroup;
+  markPersisted("class_groups", updated.row);
+  res.json({ success: true, data: db.class_groups[idx] });
+});
+
 // 20. AULAS PRáTICAS
 app.get("/api/v1/lessons", async (_req: Request, res: Response) => {
   res.json({ success: true, data: db.lessons });
@@ -4789,11 +4844,11 @@ app.post("/api/v1/loans", async (req: Request, res: Response) => {
   res.status(201).json({ success: true, data: loan });
 });
 app.put("/api/v1/loans/:id", async (req: Request, res: Response) => {
-  const loan = await returnLoan(
-    (req as any).user,
-    Number(req.params.id),
-    req.body,
-  );
+  const loan = await returnLoan((req as any).user, Number(req.params.id), req.body);
+  res.json({ success: true, data: loan });
+});
+app.patch("/api/v1/loans/:id", async (req: Request, res: Response) => {
+  const loan = await updateLoan((req as any).user, Number(req.params.id), req.body);
   res.json({ success: true, data: loan });
 });
 
@@ -4931,12 +4986,25 @@ app.put(
       occurrence_code: _ignoredOccurrenceCode,
       id: _ignoredOccurrenceId,
       created_at: _ignoredOccurrenceCreatedAt,
+      reported_by_id: _ignoredReporter,
+      updated_at: _ignoredUpdatedAt,
       ...editable
     } = req.body as Partial<Occurrence>;
+    const current = db.occurrences[idx];
+    if (rejectInvalidReferences(res, [
+      ["Patrimônio", editable.patrimony_id, db.patrimonies],
+      ["Produto", editable.product_id, db.products],
+      ["Empréstimo", editable.loan_id, db.loans],
+      ["Aula", editable.lesson_id, db.lessons],
+    ])) return undefined;
     db.occurrences[idx] = {
-      ...db.occurrences[idx],
+      ...current,
       ...editable,
-      occurrence_code: db.occurrences[idx].occurrence_code,
+      occurrence_code: current.occurrence_code,
+      reported_by_id: current.reported_by_id,
+      created_at: current.created_at,
+      images: editable.images === undefined ? current.images : editable.images,
+      attachments: editable.attachments === undefined ? current.attachments : editable.attachments,
       updated_at: new Date().toISOString(),
     };
 
