@@ -61,7 +61,7 @@ export async function assertAvailable(
     starts_at: string;
     ends_at: string;
   },
-  ignore: { lessonId?: number; recordId?: number } = {},
+  ignore: { lessonId?: number; recordId?: number; loanId?: number } = {},
 ) {
   if (
     !data.starts_at ||
@@ -126,6 +126,7 @@ export async function assertAvailable(
     )
   ).rows;
   for (const l of loans) {
+    if (Number(l.id) === ignore.loanId) continue;
     const end = new Date(
       String(l.expected_return_date).slice(0, 10) + "T23:59:59-03:00",
     ).toISOString();
@@ -143,11 +144,13 @@ export async function assertAvailable(
         409,
       );
   }
+  const ignoredLoan = ignore.loanId ? loans.find((l: any) => Number(l.id) === ignore.loanId) : null;
+  const ignoredLoanAssets = new Set<number>((ignoredLoan?.items || []).map((i: any) => Number(i.patrimony_id)));
   for (const id of ids) {
     const pat = (
       await tx.query("SELECT * FROM patrimonies WHERE id=$1 FOR UPDATE", [id])
     ).rows[0];
-    if (!pat || !["Disponível", "Reservado"].includes(pat.status))
+    if (!pat || (!["Disponível", "Reservado"].includes(pat.status) && !ignoredLoanAssets.has(Number(id))))
       domainError(
         "Equipamento indisponível, em manutenção ou emprestado.",
         "RESOURCE_UNAVAILABLE",
@@ -473,6 +476,76 @@ export async function createLoan(actor: Actor, body: any) {
       String(loan!.loan_code),
     );
     return loan;
+  });
+}
+
+export async function updateLoan(actor: Actor, id: number, body: any) {
+  allowed(actor, ["ADMIN", "ESTOQUE"]);
+  return transaction(async (tx) => {
+    const loan = (await tx.query("SELECT * FROM loans WHERE id=$1 FOR UPDATE", [id])).rows[0];
+    if (!loan) domainError("Empréstimo não encontrado.", "NOT_FOUND", 404);
+    if (["Devolvido", "Cancelado"].includes(loan.status)) domainError("Empréstimos encerrados não podem ser editados.", "LOAN_CLOSED", 409);
+    if ((loan.return_events || []).length || (loan.items || []).some((i: any) => Number(i.returned_quantity || 0) > 0))
+      domainError("Este empréstimo já possui devolução registrada. Edite somente antes da primeira devolução para preservar o histórico.", "LOAN_HAS_RETURNS", 409);
+
+    const studentId = body.student_id !== undefined ? (body.student_id ? Number(body.student_id) : null) : loan.student_id;
+    const teacherId = body.teacher_id !== undefined ? (body.teacher_id ? Number(body.teacher_id) : null) : loan.teacher_id;
+    if (!!studentId === !!teacherId) domainError("Selecione exatamente um aluno ou professor.");
+    if (studentId && !(await tx.query("SELECT id FROM students WHERE id=$1 AND status='Ativo'", [studentId])).rows.length)
+      domainError("Aluno inativo ou não encontrado.");
+    if (teacherId && !(await tx.query("SELECT id FROM users WHERE id=$1 AND active=true AND status='Ativo'", [teacherId])).rows.length)
+      domainError("Professor inativo ou não encontrado.");
+
+    const deadline = body.expected_return_date !== undefined ? assertDate(body.expected_return_date, "Devolução") : String(loan.expected_return_date).slice(0, 10);
+    if (deadline < businessDay()) domainError("Prazo de devolução anterior à data atual.");
+    const oldItems = Array.isArray(loan.items) ? loan.items : [];
+    const requested = body.items !== undefined ? body.items : oldItems.map((i: any) => ({ patrimony_id: i.patrimony_id }));
+    if (!Array.isArray(requested) || !requested.length) domainError("O empréstimo precisa manter ao menos um patrimônio.");
+    const ids = requested.map((i: any) => Number(i.patrimony_id));
+    if (ids.some((n: number) => !Number.isInteger(n) || n <= 0) || new Set(ids).size !== ids.length)
+      domainError("Selecione patrimônios válidos, sem repetição.");
+
+    const oldByPat = new Map<number, any>(oldItems.map((i: any) => [Number(i.patrimony_id), i] as [number, any]));
+    const now = new Date().toISOString();
+    await assertAvailable(tx, {
+      patrimony_ids: ids,
+      starts_at: now,
+      ends_at: new Date(deadline + "T23:59:59-03:00").toISOString(),
+    }, { loanId: id });
+    const nextClassId = body.class_id !== undefined ? (body.class_id ? Number(body.class_id) : null) : loan.class_id;
+    if (nextClassId && !(await tx.query("SELECT id FROM class_groups WHERE id=$1", [nextClassId])).rows.length)
+      domainError("Turma não encontrada.");
+    const nextItems: any[] = [];
+    for (const [index, assetId] of ids.entries()) {
+      const pat = (await tx.query("SELECT * FROM patrimonies WHERE id=$1 FOR UPDATE", [assetId])).rows[0];
+      if (!pat) domainError("Patrimônio não encontrado.");
+      const existing: any = oldByPat.get(assetId);
+      if (!existing && !["Disponível", "Reservado"].includes(pat.status))
+        domainError(`O patrimônio ${pat.patrimony_code || assetId} não está disponível para inclusão.`, "RESOURCE_CONFLICT", 409);
+      if (!existing) {
+        await tx.query("UPDATE patrimonies SET status='Emprestado',updated_at=$1 WHERE id=$2", [now, assetId]);
+      }
+      nextItems.push(existing ? { ...existing } : {
+        id: Math.max(0, ...oldItems.map((i: any) => Number(i.id) || 0)) + index + 1,
+        patrimony_id: assetId, is_patrimony: true, quantity: 1, returned_quantity: 0,
+        status: "Ativo", condition_out: pat.condition,
+      });
+    }
+    const retained = new Set(ids);
+    for (const old of oldItems) {
+      const assetId = Number(old.patrimony_id);
+      if (!retained.has(assetId)) {
+        await tx.query("UPDATE patrimonies SET status='Disponível',updated_at=$1 WHERE id=$2 AND status='Emprestado'", [now, assetId]);
+      }
+    }
+    const updated = (await tx.query(
+      "UPDATE loans SET student_id=$1,teacher_id=$2,class_id=$3,expected_return_date=$4,observations=$5,items=$6 WHERE id=$7 RETURNING *",
+      [studentId, teacherId, nextClassId,
+       deadline, body.observations !== undefined ? String(body.observations || "") : loan.observations,
+       JSON.stringify(nextItems), id],
+    )).rows[0];
+    await audit(tx, actor, "EDITAR_EMPRESTIMO", "Empréstimo", id, `Empréstimo ${loan.loan_code} atualizado antes da primeira devolução.`);
+    return updated;
   });
 }
 
