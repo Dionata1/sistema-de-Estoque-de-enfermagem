@@ -32,6 +32,22 @@ import {
   User as UserType,
 } from "../types";
 import { api } from "../services/api";
+import {
+  buildOccurrenceFormState,
+  canEditOccurrence,
+  filterOccurrences,
+  validateOccurrenceDraft,
+} from "../../shared/occurrenceRules";
+
+const defaultFormData = (): Partial<Occurrence> => ({
+  type: "Dano",
+  severity: "Média",
+  status: "ABERTA",
+  title: "",
+  description: "",
+  images: [],
+  attachments: [],
+});
 
 export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
   currentUser,
@@ -48,6 +64,7 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
   );
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [editingOccurrenceId, setEditingOccurrenceId] = useState<number | null>(null);
   const [viewingOccurrence, setViewingOccurrence] = useState<Occurrence | null>(
     null,
   );
@@ -56,16 +73,12 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
   const [isUploading, setIsUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [formSuccess, setFormSuccess] = useState("");
   const imageInputRef = React.useRef<HTMLInputElement>(null);
   const attachInputRef = React.useRef<HTMLInputElement>(null);
+  const editSeqRef = React.useRef(0);
 
-  const [formData, setFormData] = useState<Partial<Occurrence>>({
-    type: "Dano",
-    severity: "Média",
-    status: "ABERTA",
-    title: "",
-    description: "",
-  });
+  const [formData, setFormData] = useState<Partial<Occurrence>>(defaultFormData);
 
   const [pageSearch, setPageSearch] = useState("");
 
@@ -88,18 +101,6 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
       console.error("Erro ao carregar ocorrências:", error);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleStatusChange = async (
-    id: number,
-    newStatus: OccurrenceStatus,
-  ) => {
-    try {
-      await api.updateOccurrence(id, { status: newStatus });
-      loadData();
-    } catch (error) {
-      console.error("Erro ao alterar status da ocorrência:", error);
     }
   };
 
@@ -176,6 +177,17 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
     };
   }, [monthOccurrences]);
 
+  const patrimonyCodeById = useMemo(() => {
+    const map: Record<number, string> = {};
+    for (const p of patrimonies) map[p.id] = p.patrimony_code;
+    return map;
+  }, [patrimonies]);
+
+  const filteredOccurrences = useMemo(
+    () => filterOccurrences(occurrences, pageSearch, patrimonyCodeById),
+    [occurrences, pageSearch, patrimonyCodeById],
+  );
+
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -228,25 +240,74 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
     });
   };
 
+  const closeForm = () => {
+    editSeqRef.current += 1;
+    setShowForm(false);
+    setEditingOccurrenceId(null);
+    setFormError("");
+    setFormData(defaultFormData());
+  };
+
+  const openEditOccurrence = async (occurrence: Occurrence) => {
+    if (!canEditOccurrence(currentUser.role, occurrence)) return;
+    const seq = ++editSeqRef.current;
+    setEditingOccurrenceId(occurrence.id);
+    setFormData(buildOccurrenceFormState(occurrence) as unknown as Partial<Occurrence>);
+    setFormError("");
+    setFormSuccess("");
+    setViewingOccurrence(null);
+    setShowForm(true);
+    try {
+      const res = await api.getOccurrence(occurrence.id);
+      if (seq !== editSeqRef.current) return;
+      if (res.success && res.data) {
+        setFormData(buildOccurrenceFormState(res.data) as unknown as Partial<Occurrence>);
+      }
+    } catch (err) {
+      console.error("Erro ao atualizar dados da ocorrência em edição:", err);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
+    const validation = validateOccurrenceDraft(formData);
+    if (!validation.ok) {
+      setFormError(validation.message || "Dados inválidos para a ocorrência.");
+      return;
+    }
     setSaving(true);
     setFormError("");
+    setFormSuccess("");
     try {
+      const payload = {
+        title: String(formData.title || "").trim(),
+        description: String(formData.description || "").trim(),
+        type: formData.type,
+        severity: formData.severity,
+        status: formData.status,
+        patrimony_id: formData.patrimony_id ? Number(formData.patrimony_id) : null,
+        images: formData.images || [],
+        attachments: formData.attachments || [],
+      };
       // O número da ocorrência é atribuído pelo SERVIDOR (sequence do banco).
       // O 'OCR-' + Date.now() do navegador repetia no mesmo milissegundo, e com
       // o índice UNIQUE isso passaria a recusar um registro legítimo.
-      const res = await api.createOccurrence({
-        ...formData,
-        reported_by_id: currentUser.id,
-      });
+      const wasEditing = editingOccurrenceId !== null;
+      const res = wasEditing
+        ? await api.updateOccurrence(editingOccurrenceId!, payload)
+        : await api.createOccurrence({ ...payload, reported_by_id: currentUser.id });
       if (!res.success) {
-        setFormError(res.message || "Não foi possível registrar a ocorrência.");
+        setFormError(res.message || "Não foi possível salvar a ocorrência.");
         return;
       }
-      setShowForm(false);
-      loadData();
+      closeForm();
+      setFormSuccess(
+        wasEditing
+          ? `Ocorrência ${res.data?.occurrence_code || ""} atualizada com sucesso.`.replace("  ", " ")
+          : "Ocorrência registrada com sucesso.",
+      );
+      await loadData();
     } catch (error: any) {
       console.error("Erro ao salvar ocorrência:", error);
       setFormError(error?.message || "Erro de conexão com o servidor.");
@@ -331,13 +392,8 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
         </div>
         <button
           onClick={() => {
-            setFormData({
-              type: "Dano",
-              severity: "Média",
-              status: "ABERTA",
-              title: "",
-              description: "",
-            });
+            closeForm();
+            setFormSuccess("");
             setShowForm(true);
           }}
           className="flex items-center gap-2 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-md shadow-red-500/20"
@@ -346,6 +402,16 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
           Registrar Ocorrência
         </button>
       </div>
+
+      {formSuccess && (
+        <div
+          role="status"
+          className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 text-xs text-emerald-800 dark:text-emerald-300 font-bold flex items-center gap-2"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          {formSuccess}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
@@ -370,13 +436,15 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
                   className="h-32 rounded-3xl bg-slate-100 dark:bg-slate-800 animate-pulse"
                 />
               ))
-            ) : occurrences.length === 0 ? (
+            ) : filteredOccurrences.length === 0 ? (
               <div className="bg-white dark:bg-slate-900 rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 p-12 text-center text-slate-500">
                 <FileText className="w-12 h-12 mx-auto mb-3 opacity-20" />
-                Nenhuma ocorrência registrada no sistema.
+                {pageSearch.trim()
+                  ? "Nenhuma ocorrência encontrada para a pesquisa."
+                  : "Nenhuma ocorrência registrada no sistema."}
               </div>
             ) : (
-              occurrences.map((o) => {
+              filteredOccurrences.map((o) => {
                 const reporter = users.find((u) => u.id === o.reported_by_id);
                 const patrimony = patrimonies.find(
                   (p) => p.id === o.patrimony_id,
@@ -447,12 +515,21 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
                         </div>
                       )}
                       <div className="flex-1" />
-                      <button
-                        onClick={() => openDetails(o)}
-                        className="text-xs font-bold text-blue-600 hover:text-blue-700"
-                      >
-                        Ver Detalhes
-                      </button>
+                      <div className="flex gap-3">
+                        <button
+                          onClick={() => openDetails(o)}
+                          className="text-xs font-bold text-blue-600 hover:text-blue-700"
+                        >Ver Detalhes</button>
+                        {canEditOccurrence(currentUser.role, o) && (
+                          <button
+                            type="button"
+                            onClick={() => openEditOccurrence(o)}
+                            className="text-xs font-bold text-amber-600 hover:text-amber-700"
+                          >
+                            Editar
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -521,12 +598,27 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-2xl">
-            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                Relatar Nova Ocorrência
-              </h3>
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  {editingOccurrenceId ? "Editar Ocorrência" : "Relatar Nova Ocorrência"}
+                  {editingOccurrenceId && (
+                    <span className="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[10px] font-black uppercase">
+                      Em edição
+                    </span>
+                  )}
+                </h3>
+                {editingOccurrenceId && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                    Registro {occurrences.find((o) => o.id === editingOccurrenceId)?.occurrence_code || ""} •
+                    código, autor, data de criação, anexos e vínculos são preservados.
+                  </p>
+                )}
+              </div>
               <button
-                onClick={() => setShowForm(false)}
+                type="button"
+                aria-label="Fechar formulário"
+                onClick={closeForm}
                 className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
               >
                 <XCircle className="w-6 h-6 text-slate-400" />
@@ -539,6 +631,11 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
               {formError && (
                 <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs font-bold text-red-700 dark:text-red-300">
                   {formError}
+                </div>
+              )}
+              {editingOccurrenceId && (
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                  Evidências e anexos já registrados são preservados; você pode adicionar novos arquivos.
                 </div>
               )}
               {/* Fotos e Anexos Section */}
@@ -554,13 +651,15 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
                         className="group relative w-20 h-20 rounded-2xl overflow-hidden border border-slate-100 dark:border-slate-800"
                       >
                         <img src={img} className="w-full h-full object-cover" />
-                        <button
-                          type="button"
-                          onClick={() => removeImage(img)}
-                          className="absolute top-1 right-1 p-1 bg-red-600 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity"
-                        >
-                          <XCircle className="w-4 h-4" />
-                        </button>
+                        {!editingOccurrenceId && (
+                          <button
+                            type="button"
+                            onClick={() => removeImage(img)}
+                            className="absolute top-1 right-1 p-1 bg-red-600 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            <XCircle className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     ))}
                     <button
@@ -595,14 +694,16 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
                         <span className="truncate max-w-[120px]">
                           {att.name}
                         </span>
-                        <button
-                          type="button"
-                          title="Remover anexo"
-                          onClick={() => removeAttachment(att.id)}
-                          className="text-red-600 hover:text-red-700 font-bold ml-1"
-                        >
-                          X
-                        </button>
+                        {!editingOccurrenceId && (
+                          <button
+                            type="button"
+                            title="Remover anexo"
+                            onClick={() => removeAttachment(att.id)}
+                            className="text-red-600 hover:text-red-700 font-bold ml-1"
+                          >
+                            X
+                          </button>
+                        )}
                       </div>
                     ))}
                     <button
@@ -627,6 +728,7 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
                   Título da Ocorrência
                 </label>
                 <input
+                  aria-label="Título da Ocorrência"
                   required
                   value={formData.title}
                   onChange={(e) =>
@@ -642,6 +744,7 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
                     Tipo
                   </label>
                   <select
+                    aria-label="Tipo"
                     value={formData.type}
                     onChange={(e) =>
                       setFormData({
@@ -656,6 +759,9 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
                     <option value="Roubo">Roubo / Furto</option>
                     <option value="Infração">Infração de Regras</option>
                     <option value="Outro">Outro</option>
+                    {String(formData.type) === "Evento" && (
+                      <option value="Evento">Evento</option>
+                    )}
                   </select>
                 </div>
                 <div className="space-y-1.5">
@@ -663,6 +769,7 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
                     Gravidade
                   </label>
                   <select
+                    aria-label="Gravidade"
                     value={formData.severity}
                     onChange={(e) =>
                       setFormData({
@@ -678,17 +785,39 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
                     <option value="Crítica">Crítica</option>
                   </select>
                 </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase ml-1">
+                    Status
+                  </label>
+                  <select
+                    aria-label="Status"
+                    value={formData.status}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        status: e.target.value as OccurrenceStatus,
+                      })
+                    }
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-sm outline-hidden focus:ring-2 focus:ring-red-500"
+                  >
+                    <option value="ABERTA">Aberta</option>
+                    <option value="EM_ANALISE">Em Análise</option>
+                    <option value="RESOLVIDA">Resolvida</option>
+                    <option value="ARQUIVADA">Arquivada</option>
+                  </select>
+                </div>
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase ml-1">
                   Patrimônio Relacionado (Opcional)
                 </label>
                 <select
+                  aria-label="Patrimônio Relacionado"
                   value={formData.patrimony_id ?? ""}
                   onChange={(e) =>
                     setFormData({
                       ...formData,
-                      patrimony_id: Number(e.target.value),
+                      patrimony_id: e.target.value ? Number(e.target.value) : null,
                     })
                   }
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800 text-sm outline-hidden focus:ring-2 focus:ring-red-500"
@@ -706,6 +835,7 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
                   Relato Detalhado
                 </label>
                 <textarea
+                  aria-label="Relato Detalhado"
                   required
                   value={formData.description}
                   onChange={(e) =>
@@ -718,17 +848,17 @@ export const OccurrencesView: React.FC<{ currentUser: UserType }> = ({
               <div className="pt-4 flex gap-3">
                 <button
                   type="button"
-                  onClick={() => setShowForm(false)}
+                  onClick={closeForm}
                   className="flex-1 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold hover:bg-slate-50"
                 >
-                  Cancelar
+                  {editingOccurrenceId ? "Cancelar edição" : "Cancelar"}
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
                   className="flex-1 px-4 py-3 rounded-xl bg-red-600 text-white text-sm font-bold hover:bg-red-700 shadow-lg shadow-red-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Registrar Ocorrência
+                  {editingOccurrenceId ? "Salvar alterações" : "Registrar Ocorrência"}
                 </button>
               </div>
             </form>

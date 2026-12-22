@@ -65,6 +65,7 @@ import {
   type UniqueInsertResult,
 } from "./db/ceetStore";
 import { cnpjDigits, cnpjValidationMessage } from "./shared/cnpj";
+import { buildOccurrenceUpdate } from "./shared/occurrenceRules";
 import {
   ownerFlagForWrite,
   ownerProtectionError,
@@ -4970,43 +4971,40 @@ app.put(
   authorize(["ADMIN", "ESTOQUE", "COORDENACAO"]),
   async (req: Request, res: Response) => {
     const id = Number(req.params.id);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "ID de ocorrência inválido.",
+        code: "VALIDATION_ERROR",
+      });
+    }
     const ip = req.ip || "127.0.0.1";
     const user = (req as any).user as User;
-    const userId = user.id;
 
     const idx = db.occurrences.findIndex((o) => o.id === id);
-    if (idx === -1)
-      return res
-        .status(404)
-        .json({ success: false, message: "Ocorrência não encontrada." });
+    if (idx === -1) {
+      return res.status(404).json({
+        success: false,
+        message: "Ocorrência não encontrada.",
+        code: "NOT_FOUND",
+      });
+    }
 
-    // Mesmo motivo do empréstimo: `occurrence_code` é chave natural e número de
-    // documento, então não é renome+ível. O spread de `req.body` permitiria alter+í-lo.
-    const {
-      occurrence_code: _ignoredOccurrenceCode,
-      id: _ignoredOccurrenceId,
-      created_at: _ignoredOccurrenceCreatedAt,
-      reported_by_id: _ignoredReporter,
-      updated_at: _ignoredUpdatedAt,
-      ...editable
-    } = req.body as Partial<Occurrence>;
     const current = db.occurrences[idx];
+    const result = buildOccurrenceUpdate(current, req.body);
+    if (!result.ok || !result.updated) {
+      return res.status(result.status || 400).json({
+        success: false,
+        message: result.message || "Dados inválidos para atualizar a ocorrência.",
+        code: result.code || "VALIDATION_ERROR",
+      });
+    }
+
     if (rejectInvalidReferences(res, [
-      ["Patrimônio", editable.patrimony_id, db.patrimonies],
-      ["Produto", editable.product_id, db.products],
-      ["Empréstimo", editable.loan_id, db.loans],
-      ["Aula", editable.lesson_id, db.lessons],
+      ["Patrimônio", result.updated.patrimony_id, db.patrimonies],
     ])) return undefined;
-    db.occurrences[idx] = {
-      ...current,
-      ...editable,
-      occurrence_code: current.occurrence_code,
-      reported_by_id: current.reported_by_id,
-      created_at: current.created_at,
-      images: editable.images === undefined ? current.images : editable.images,
-      attachments: editable.attachments === undefined ? current.attachments : editable.attachments,
-      updated_at: new Date().toISOString(),
-    };
+
+    db.occurrences[idx] = result.updated as unknown as Occurrence;
 
     await addAuditLog(
       user.id,
